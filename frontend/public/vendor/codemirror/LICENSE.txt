@@ -1,0 +1,4 @@
+CodeMirror 5 - Copyright (c) Marijn Haverbeke and contributors.
+Distributed under the MIT License: https://codemirror.net/LICENSE
+
+CodeMirror original source: https://codemirror.net/

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f7f4" />
+    <meta name="description" content="RotSac — your ideas, editor, and collaborative workspace." />
+    <title>RotSac — Where Creativity Meets Code</title>
+    <link rel="icon" href="/assets/original-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/vendor/codemirror/lib/codemirror.css" />
+
+    <!-- Firebase public web configuration -->
+    <!-- Firebase configuration is supplied through Vite environment variables. -->
+
+    <!-- CodeMirror & syntax modes -->
+    <script src="/vendor/codemirror/lib/codemirror.js"></script>
+    <script src="/vendor/codemirror/mode/javascript/javascript.js"></script>
+    <script src="/vendor/codemirror/mode/python/python.js"></script>
+    <script src="/vendor/codemirror/mode/clike/clike.js"></script>
+    <script src="/vendor/codemirror/mode/xml/xml.js"></script>
+    <script src="/vendor/codemirror/mode/css/css.js"></script>
+    <script src="/vendor/codemirror/mode/htmlmixed/htmlmixed.js"></script>
+    <script src="/vendor/codemirror/mode/markdown/markdown.js"></script>
+    <script src="/vendor/codemirror/mode/go/go.js"></script>
+    <script src="/vendor/codemirror/addon/mode/simple.js"></script>
+    <script src="/vendor/codemirror/mode/rust/rust.js"></script>
+    <script src="/vendor/codemirror/addon/edit/matchbrackets.js"></script>
+    <script src="/vendor/codemirror/addon/edit/closebrackets.js"></script>
+    <script src="/autocomplete.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

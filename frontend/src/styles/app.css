@@ -1,0 +1,262 @@
+/* RotSac React enhancements & modal overlays */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(18, 22, 19, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: fadeInModal 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeInModal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.auth-dialog-card {
+  background: #ffffff;
+  border: 1px solid #e1e6e2;
+  border-radius: 12px;
+  padding: 32px;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.12);
+  position: relative;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.auth-dialog-head {
+  margin-bottom: 24px;
+}
+
+.auth-kicker {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: #6a786d;
+  display: block;
+  margin-bottom: 8px;
+}
+
+.auth-title {
+  font-family: var(--serif, 'DM Sans', sans-serif);
+  font-size: 26px;
+  font-weight: 600;
+  color: #1a201c;
+  line-height: 1.2;
+  margin: 0 0 6px 0;
+}
+
+.auth-subtitle {
+  font-size: 14px;
+  color: #5c685f;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrap .form-input {
+  padding-right: 60px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 10px;
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: #5e6b61;
+  font-family: var(--mono);
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.password-toggle-btn:hover {
+  color: #1e2620;
+}
+
+.text-link-small {
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: #4b6652;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.google-auth-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #ffffff;
+  border: 1px solid #d4dbd6;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #273129;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.google-auth-button:hover {
+  background: #f7faf8;
+  border-color: #b5c2b8;
+}
+
+.auth-footnote {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: #637066;
+}
+
+.auth-footnote button {
+  background: none;
+  border: none;
+  color: #1e2620;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* React CodeMirror wrapper */
+.react-codemirror-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.react-codemirror-wrapper .CodeMirror {
+  height: 100%;
+  width: 100%;
+  font-family: var(--mono, monospace);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* Output terminal enhancements */
+.run-output-pre {
+  margin: 0;
+  padding: 14px 18px;
+  font-family: var(--mono, monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #d1ddd4;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.terminal-line.line-stdout {
+  color: #d8e5db;
+}
+
+.terminal-line.line-stderr {
+  color: #f78c8c;
+}
+
+.terminal-line.line-info {
+  color: #8fa694;
+}
+
+.terminal-line.line-success {
+  color: #79d691;
+}
+
+.terminal-line.line-error {
+  color: #f26f6f;
+}
+
+/* Toast container */
+.toast-stack {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 10000;
+  pointer-events: none;
+}
+
+.toast-item {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: #1e2620;
+  color: #f0f5f1;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  font-size: 13.5px;
+  font-family: var(--sans, sans-serif);
+  animation: slideToast 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  max-width: 420px;
+}
+
+.toast-item.toast-error {
+  background: #521818;
+  color: #ffe8e8;
+  border-left: 3px solid #ff5a5a;
+}
+
+.toast-item.toast-success {
+  background: #173822;
+  color: #e6faed;
+  border-left: 3px solid #4bd675;
+}
+
+.toast-icon {
+  font-size: 14px;
+}
+
+.toast-text {
+  flex: 1;
+}
+
+.toast-close {
+  background: none;
+  border: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0 4px;
+}
+
+.toast-close:hover {
+  opacity: 1;
+}
+
+@keyframes slideToast {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}

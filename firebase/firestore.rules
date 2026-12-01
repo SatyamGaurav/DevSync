@@ -1,0 +1,184 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function loggedIn() { return request.auth != null; }
+    function isSelf(uid) { return loggedIn() && request.auth.uid == uid; }
+    function projectDoc(pid) { return /databases/$(database)/documents/projects/$(pid); }
+    function memberDoc(pid, uid) { return /databases/$(database)/documents/projects/$(pid)/members/$(uid); }
+    function inviteDoc(pid, iid) { return /databases/$(database)/documents/projects/$(pid)/invites/$(iid); }
+    function hasProject(pid) {
+      return loggedIn() && (exists(memberDoc(pid, request.auth.uid)) ||
+        (exists(projectDoc(pid)) && get(projectDoc(pid)).data.ownerId == request.auth.uid));
+    }
+    function projectOwner(pid) {
+      return loggedIn() && exists(projectDoc(pid)) && get(projectDoc(pid)).data.ownerId == request.auth.uid;
+    }
+    function writer(pid) {
+      return loggedIn() && (projectOwner(pid) ||
+        (exists(memberDoc(pid, request.auth.uid)) &&
+          get(memberDoc(pid, request.auth.uid)).data.role == 'editor'));
+    }
+    function canCreateContent(pid) {
+      return loggedIn() && (
+        (existsAfter(projectDoc(pid)) && getAfter(projectDoc(pid)).data.ownerId == request.auth.uid) ||
+        (exists(memberDoc(pid, request.auth.uid)) &&
+          get(memberDoc(pid, request.auth.uid)).data.role == 'editor'));
+    }
+    function allowedRole(role) { return role in ['viewer','editor']; }
+    function nodeFields(d) {
+      return d.keys().hasOnly(['name','parentId','type','language','content','revision',
+        'createdAt','createdBy','updatedAt','updatedBy','trashed']) &&
+        d.keys().hasAll(['name','parentId','type','language','content','revision',
+        'createdAt','createdBy','updatedAt','updatedBy','trashed']) &&
+        d.name is string && d.name.size() > 0 && d.name.size() <= 80 &&
+        d.parentId is string && d.parentId.size() <= 120 &&
+        d.type in ['file','folder'] && d.content is string && d.content.size() <= 150000 &&
+        d.language is string && d.language.size() <= 30 &&
+        d.revision is int && d.revision >= 0 && d.trashed is bool &&
+        (d.type == 'file' || d.content == '');
+    }
+    match /users/{uid} {
+      allow get: if isSelf(uid);
+      allow list: if false;
+      allow create: if isSelf(uid) && request.resource.data.keys().hasOnly(['email','displayName','createdAt'])
+        && request.resource.data.email == request.auth.token.email;
+      // memberId is assigned and reserved atomically by the trusted Node Admin SDK.
+      // The client cannot choose a memberId or alter one after provisioning.
+      allow update: if isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','displayName','photoURL','phoneNumber','bio','role','updatedAt'])
+        && request.resource.data.email == request.auth.token.email;
+      allow delete: if false;
+      // Incoming member-ID invitations are managed only by the verified Node API.
+      match /invitations/{projectId} {
+        allow get, list: if isSelf(uid);
+        allow create, update, delete: if false;
+      }
+      match /projectRefs/{pid} {
+        allow get, list: if isSelf(uid);
+        allow create: if isSelf(uid) && request.resource.data.keys().hasOnly(['projectId','joinedAt'])
+          && request.resource.data.projectId == pid
+          && existsAfter(memberDoc(pid,uid));
+        allow delete: if isSelf(uid);
+        allow update: if false;
+      }
+    }
+    match /memberIds/{memberId} { allow read, write: if false; }
+    match /profiles/{uid} {
+      allow get: if loggedIn();
+      allow list: if false;
+      allow create, update: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['displayName','updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80;
+      allow delete: if isSelf(uid);
+    }
+    match /projects/{pid} {
+      allow get: if hasProject(pid);
+      allow list: if false; // Dashboard lists only private per-user projectRefs.
+      allow create: if loggedIn()
+        && request.resource.data.keys().hasOnly(['name','description','language','status','ownerId','createdAt','updatedAt'])
+        && request.resource.data.keys().hasAll(['name','description','language','status','ownerId','createdAt','updatedAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 90
+        && request.resource.data.description is string && request.resource.data.description.size() <= 500
+        && request.resource.data.language in ['javascript','typescript','python','cpp','c','java','html','go','rust','other']
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if (
+         projectOwner(pid) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','description','status','updatedAt']) &&
+         request.resource.data.status in ['active','completed'] &&
+         request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 90 &&
+         request.resource.data.description is string && request.resource.data.description.size() <= 500
+       ) || (
+         writer(pid) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt']) &&
+         request.resource.data.updatedAt == request.time
+       );
+      allow delete: if false; // Prevent orphaned subcollections / accidental data loss.
+
+      match /memberInvites/{uid} { allow read, write: if false; } // Server-managed invites only.
+      match /members/{uid} {
+        allow get: if hasProject(pid) || isSelf(uid);
+        allow list: if hasProject(pid);
+        allow create: if loggedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['userId','role','joinedAt','inviteId'])
+          && request.resource.data.userId == uid && request.resource.data.joinedAt == request.time
+          && (
+            (getAfter(projectDoc(pid)).data.ownerId == uid &&
+              request.resource.data.role == 'author' && request.resource.data.inviteId == '')
+            ||
+            (allowedRole(request.resource.data.role) &&
+              request.resource.data.inviteId is string &&
+              exists(inviteDoc(pid,request.resource.data.inviteId)) &&
+              get(inviteDoc(pid,request.resource.data.inviteId)).data.role == request.resource.data.role &&
+              get(inviteDoc(pid,request.resource.data.inviteId)).data.expiresAt > request.time)
+          );
+        allow update: if projectOwner(pid) && uid != request.auth.uid
+          && resource.data.role != 'author'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && allowedRole(request.resource.data.role);
+        allow delete: if loggedIn() && resource.data.role != 'author'
+          && (projectOwner(pid) || request.auth.uid == uid);
+      }
+      match /invites/{iid} {
+        // Only someone with a random invitation ID can fetch it; no public directory.
+        allow get: if loggedIn() && (projectOwner(pid) || resource.data.expiresAt > request.time);
+        allow list: if projectOwner(pid);
+        allow create: if loggedIn() && existsAfter(projectDoc(pid))
+          && getAfter(projectDoc(pid)).data.ownerId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['role','createdBy','createdAt','expiresAt'])
+          && allowedRole(request.resource.data.role)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time;
+        allow update: if false;
+        allow delete: if projectOwner(pid);
+      }
+      match /presence/{uid} {
+        allow get, list: if hasProject(pid);
+        allow create, update, delete: if hasProject(pid) && request.auth.uid == uid;
+      }
+      match /nodes/{nid} {
+        allow get, list: if hasProject(pid);
+        allow create: if canCreateContent(pid) && nodeFields(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time && request.resource.data.revision == 0;
+        allow update: if writer(pid) && nodeFields(request.resource.data)
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.parentId == resource.data.parentId
+          && request.resource.data.revision >= resource.data.revision
+          && request.resource.data.updatedBy == request.auth.uid;
+        allow delete: if false; // Soft-delete preserves file history.
+        match /versions/{vid} {
+          allow get, list: if hasProject(pid);
+          allow create: if canCreateContent(pid)
+            && request.resource.data.keys().hasOnly(['content','message','revision','createdAt','createdBy'])
+            && request.resource.data.content is string && request.resource.data.content.size() <= 150000
+            && request.resource.data.message is string && request.resource.data.message.size() <= 200
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.revision is int && request.resource.data.revision >= 0
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false; // Immutable version history.
+        }
+      }
+      match /activities/{aid} {
+        allow get, list: if hasProject(pid);
+        allow create: if canCreateContent(pid)
+          && request.resource.data.keys().hasOnly(['actorId','action','detail','createdAt'])
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.action in ['create','save','rename','trash','restore','status','invite','member']
+          && request.resource.data.detail is string && request.resource.data.detail.size() <= 200
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

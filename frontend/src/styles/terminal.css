@@ -1,0 +1,3005 @@
+/* VS Code All-Black Terminal & Global Dark Mode Styles */
+
+/* 1. VS Code All-Black Terminal Design */
+.vscode-terminal {
+  background: #0c0e0d;
+  border-top: 1px solid #232a26;
+  color: #d1ddd4;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--mono, 'DM Mono', monospace);
+  font-size: 12px;
+  position: relative;
+  transition: height 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+}
+
+.vscode-terminal.height-normal {
+  height: 270px;
+  min-height: 200px;
+}
+
+.vscode-terminal.height-expanded {
+  height: 480px;
+}
+
+/* Terminal Titlebar & Tabs */
+.terminal-titlebar {
+  height: 38px;
+  min-height: 38px;
+  background: #121614;
+  border-bottom: 1px solid #202623;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 16px;
+  gap: 12px;
+}
+
+.terminal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.terminal-tab {
+  background: none;
+  border: none;
+  color: #7b8b80;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.8px;
+  font-weight: 600;
+  padding: 8px 12px;
+  cursor: pointer;
+  position: relative;
+  border-radius: 4px 4px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+}
+
+.terminal-tab:hover {
+  color: #dce7df;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.terminal-tab.active {
+  color: #e5f0e8;
+  background: #0c0e0d;
+}
+
+.terminal-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #4ade80;
+}
+
+.terminal-lang-badge {
+  color: #92a698;
+  background: #19201c;
+  border: 1px solid #26332a;
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.terminal-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-weight: 500;
+  background: #171d19;
+  color: #8da393;
+}
+
+.terminal-status-pill.status-running {
+  color: #fbbf24;
+  background: #2b2210;
+}
+
+.terminal-status-pill.status-finished {
+  color: #4ade80;
+  background: #12281a;
+}
+
+.terminal-status-pill.status-error {
+  color: #f87171;
+  background: #2b1313;
+}
+
+.terminal-pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.status-running .terminal-pulse-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px #fbbf24;
+  animation: pulseGlow 1.2s infinite;
+}
+
+.status-error .terminal-pulse-dot {
+  background: #f87171;
+}
+
+@keyframes pulseGlow {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+
+/* Terminal Actions Toolbar */
+.terminal-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The requested Dark Mode Button in Terminal */
+.terminal-theme-btn {
+  background: #18201b;
+  border: 1px solid #2d3b32;
+  color: #d1ddd4;
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.terminal-theme-btn:hover {
+  background: #222d26;
+  border-color: #4ade80;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.18);
+}
+
+.terminal-btn {
+  background: transparent;
+  border: none;
+  color: #92a396;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+
+.terminal-btn:hover:not(:disabled) {
+  background: #1b231e;
+  color: #f0f7f2;
+}
+
+.terminal-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.terminal-btn-stop {
+  color: #f87171;
+}
+
+.terminal-btn-stop:hover:not(:disabled) {
+  background: #331515;
+  color: #fca5a5;
+}
+
+/* Terminal Body Area */
+.terminal-content-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  min-height: 0;
+  overflow: hidden;
+  background: #0a0c0b;
+}
+
+/* Input drawer */
+.terminal-drawer {
+  background: #0f1311;
+  border-right: 1px solid #1c221e;
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.terminal-drawer-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.terminal-drawer-label {
+  font-size: 10px;
+  font-family: var(--mono);
+  font-weight: 600;
+  color: #798b7e;
+  letter-spacing: 0.8px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.terminal-drawer-label span {
+  font-weight: 400;
+  color: #556259;
+}
+
+.terminal-drawer-input {
+  background: #080a09;
+  border: 1px solid #202722;
+  border-radius: 5px;
+  color: #d8e5db;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 7px 9px;
+  resize: vertical;
+  line-height: 1.5;
+  transition: border-color 0.15s ease;
+}
+
+.terminal-drawer-input:focus {
+  outline: none;
+  border-color: #4ade80;
+  box-shadow: 0 0 0 1px #4ade80;
+}
+
+.terminal-drawer-select {
+  background: #080a09;
+  border: 1px solid #202722;
+  border-radius: 5px;
+  color: #d8e5db;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+/* Terminal Screen (Console) */
+.terminal-screen {
+  background: #070908;
+  padding: 14px 18px;
+  overflow-y: auto;
+  font-family: var(--mono, 'DM Mono', monospace);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #d9e3db;
+}
+
+/* Custom VS Code Dark Scrollbar */
+.terminal-screen::-webkit-scrollbar,
+.terminal-drawer::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.terminal-screen::-webkit-scrollbar-track,
+.terminal-drawer::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.terminal-screen::-webkit-scrollbar-thumb,
+.terminal-drawer::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+}
+
+.terminal-screen::-webkit-scrollbar-thumb:hover,
+.terminal-drawer::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.terminal-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #55665a;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+}
+
+.terminal-prompt-user {
+  color: #38bdf8;
+  font-weight: 500;
+}
+
+.terminal-prompt-path {
+  color: #a78bfa;
+}
+
+.terminal-prompt-arrow {
+  color: #4ade80;
+}
+
+/* Syntax Colored Lines */
+.terminal-line {
+  display: block;
+}
+
+.terminal-line.line-stdout {
+  color: #e2ede4;
+}
+
+.terminal-line.line-stderr {
+  color: #f87171;
+}
+
+.terminal-line.line-info {
+  color: #38bdf8;
+}
+
+.terminal-line.line-success {
+  color: #4ade80;
+  font-weight: 500;
+}
+
+.terminal-line.line-error {
+  color: #fb7185;
+}
+
+/* ========================================================
+   2. Full Website Dark Mode Overrides (when theme is 'dark')
+   ======================================================== */
+
+[data-theme="dark"], body.theme-dark {
+  --bg: #0d100f;
+  --white: #151817;
+  --ink: #eaefea;
+  --muted: #88968d;
+  --line: #222924;
+  --soft: #171b19;
+  --accent: #92a197;
+  --dark: #e1e9e3;
+  --green: #79a684;
+}
+
+body.theme-dark {
+  background: #0d0d0d;
+  color: #ededed;
+}
+
+/* Topbar in Dark Mode - Sleek Neutral Charcoal */
+body.theme-dark .app-topbar {
+  background: #141414;
+  border-bottom: 1px solid #242424;
+  color: #ededed;
+}
+
+body.theme-dark .crumb span,
+body.theme-dark .topbar-label {
+  color: #888888;
+}
+
+body.theme-dark .topbar-avatar {
+  background: #242424;
+  color: #ffffff;
+}
+
+/* Left Sidebar in Dark Mode - Neutral VS Code Black */
+body.theme-dark .app-sidebar {
+  background: #121212;
+  border-right: 1px solid #222222;
+}
+
+body.theme-dark .side-link:hover,
+body.theme-dark .side-action:hover {
+  background: #202020;
+  color: #ffffff;
+}
+
+body.theme-dark .side-link.current {
+  background: #282828;
+  color: #ffffff;
+}
+
+body.theme-dark .sidebar-profile {
+  background: #181818;
+  border-color: #282828;
+}
+
+/* Workspace Explorer in Dark Mode - Neutral VS Code Sidebar */
+body.theme-dark .explorer-pane {
+  background: #141414;
+  border-right: 1px solid #222222;
+  color: #cccccc;
+}
+
+body.theme-dark .pane-header {
+  background: #181818;
+  border-bottom: 1px solid #222222;
+  color: #999999;
+}
+
+body.theme-dark .repo-heading {
+  color: #cccccc;
+  border-bottom: 1px solid #222222;
+}
+
+body.theme-dark .tree-row {
+  color: #b0b0b0;
+}
+
+body.theme-dark .tree-row:hover {
+  background: #202020;
+  color: #ffffff;
+}
+
+body.theme-dark .tree-row.selected {
+  background: #282828;
+  color: #ffffff;
+}
+
+body.theme-dark .explorer-bottom {
+  background: #161616;
+  border-top: 1px solid #222222;
+  color: #888888;
+}
+
+/* Right Pane in Dark Mode - Neutral Slate */
+body.theme-dark .right-pane {
+  background: #141414;
+  border-left: 1px solid #222222;
+  color: #cccccc;
+}
+
+body.theme-dark .right-tabs {
+  background: #181818;
+  border-bottom: 1px solid #242424;
+}
+
+body.theme-dark .right-tabs button {
+  color: #888888;
+}
+
+body.theme-dark .right-tabs button.active {
+  color: #ffffff;
+  background: #202020;
+  border-bottom: 2px solid #ffffff;
+}
+
+body.theme-dark .version-row {
+  background: #181818;
+  border-color: #242424;
+  color: #e0e0e0;
+}
+
+body.theme-dark .version-row:hover {
+  border-color: #383838;
+  background: #222222;
+}
+
+body.theme-dark .project-setting-box {
+  background: #181818;
+  border-color: #242424;
+  color: #e0e0e0;
+}
+
+body.theme-dark .member-line {
+  background: #181818;
+  border-color: #242424;
+  color: #e0e0e0;
+}
+
+/* ========================================================
+   Dashboard in Dark Mode (High-Contrast, Crisp Typography)
+   ======================================================== */
+body.theme-dark .dashboard-main {
+  background: transparent;
+  color: #eaefe9;
+}
+
+body.theme-dark .dash-kicker {
+  color: #9cb1a2;
+}
+
+body.theme-dark .kicker-dot {
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.2);
+}
+
+body.theme-dark .dashboard-hero h1 {
+  color: #ffffff !important;
+}
+
+body.theme-dark .dashboard-hero h1 em {
+  color: #a3b8aa !important;
+}
+
+body.theme-dark .hero-subtitle {
+  color: #a4b6a9 !important;
+}
+
+body.theme-dark .text-action {
+  color: #4ade80 !important;
+}
+
+body.theme-dark .text-action:hover {
+  color: #86efac !important;
+}
+
+body.theme-dark .hero-mark:before {
+  border-color: #27342b !important;
+}
+
+body.theme-dark .hero-mark-orbit {
+  border-color: #384b3f !important;
+  box-shadow: 0 0 60px rgba(74, 222, 128, 0.08) !important;
+}
+
+body.theme-dark .hero-mark-center {
+  color: #4ade80 !important;
+  opacity: 0.45 !important;
+}
+
+body.theme-dark .hero-coordinate {
+  color: #7b8e81 !important;
+}
+
+body.theme-dark .section-topline {
+  border-top: 1px solid #242d27 !important;
+  color: #92a497 !important;
+}
+
+body.theme-dark .metric-card {
+  background: #141816 !important;
+  border: 1px solid #232c26 !important;
+  color: #eaefe9 !important;
+}
+
+body.theme-dark .metric-card.metric-dark {
+  background: #101412 !important;
+  border-color: #26332a !important;
+}
+
+body.theme-dark .metric-card:hover {
+  border-color: #39483e !important;
+}
+
+body.theme-dark .metric-upper {
+  color: #9cb1a2 !important;
+}
+
+body.theme-dark .metric-card strong {
+  color: #ffffff !important;
+}
+
+body.theme-dark .metric-card small {
+  color: #9cb1a2 !important;
+}
+
+body.theme-dark .metric-lines b {
+  background: #25332a !important;
+}
+
+body.theme-dark .metric-curve {
+  border-color: #25332a !important;
+}
+
+body.theme-dark .metric-curve:after {
+  border-color: #1e2922 !important;
+}
+
+body.theme-dark .section-heading h2 {
+  color: #ffffff !important;
+}
+
+body.theme-dark .section-heading h2 em {
+  color: #a3b8aa !important;
+}
+
+body.theme-dark .section-eyebrow {
+  color: #4ade80 !important;
+}
+
+body.theme-dark .outline-action {
+  background: #181f1b !important;
+  border-color: #29382f !important;
+  color: #d8e5dc !important;
+}
+
+body.theme-dark .outline-action:hover {
+  background: #222c26 !important;
+  border-color: #4ade80 !important;
+  color: #ffffff !important;
+}
+
+body.theme-dark .projects-toolbar {
+  border-bottom: 1px solid #242d27 !important;
+}
+
+body.theme-dark .tabs {
+  gap: 16px;
+}
+
+body.theme-dark .tabs .tab {
+  color: #8c9f92 !important;
+}
+
+body.theme-dark .tabs .tab.active {
+  color: #ffffff !important;
+  border-bottom-color: #4ade80 !important;
+}
+
+body.theme-dark .tabs .tab span {
+  color: #65776b !important;
+}
+
+body.theme-dark .search-wrap {
+  background: #101312 !important;
+  border: 1px solid #25332a !important;
+}
+
+body.theme-dark .search-wrap input {
+  background: transparent !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+body.theme-dark .search-wrap input::placeholder {
+  color: #627468 !important;
+}
+
+body.theme-dark .search-wrap span {
+  color: #7d9082 !important;
+}
+
+body.theme-dark .project-card {
+  background: #141816 !important;
+  border: 1px solid #242d27 !important;
+  color: #eaefe9 !important;
+}
+
+body.theme-dark .project-card:hover {
+  background: #181d1a !important;
+  border-color: #3b4c40 !important;
+  transform: translateY(-2px);
+}
+
+body.theme-dark .project-card-head {
+  border-bottom: 1px solid #202722 !important;
+}
+
+body.theme-dark .project-tag {
+  background: #1b241e !important;
+  color: #86efac !important;
+  border: 1px solid #2b3b30 !important;
+}
+
+body.theme-dark .project-kebab {
+  color: #8c9e92 !important;
+}
+
+body.theme-dark .project-card-icon {
+  color: #86efac !important;
+}
+
+body.theme-dark .project-card-body h3 {
+  color: #ffffff !important;
+}
+
+body.theme-dark .project-card-body p {
+  color: #92a497 !important;
+}
+
+body.theme-dark .project-card-foot {
+  border-top: 1px solid #202722 !important;
+  color: #85968b !important;
+}
+
+body.theme-dark .project-role {
+  color: #86efac !important;
+  font-family: var(--mono) !important;
+}
+
+body.theme-dark .empty-projects {
+  background: #141816 !important;
+  border: 1px dashed #29382e !important;
+  color: #92a497 !important;
+}
+
+body.theme-dark .empty-geometry {
+  color: #4ade80 !important;
+}
+
+body.theme-dark .empty-projects h3 {
+  color: #ffffff !important;
+}
+
+body.theme-dark .empty-projects p {
+  color: #92a497 !important;
+}
+
+body.theme-dark .activity-panel {
+  background: #141816 !important;
+  border: 1px solid #242d27 !important;
+  color: #eaefe9 !important;
+}
+
+body.theme-dark .bottom-panel-top span {
+  color: #85968b !important;
+}
+
+body.theme-dark .bottom-panel-top h3 {
+  color: #ffffff !important;
+}
+
+body.theme-dark .panel-symbol {
+  color: #86efac !important;
+}
+
+body.theme-dark .activity-row {
+  border-top: 1px solid #202722 !important;
+}
+
+body.theme-dark .activity-bullet {
+  background: #1c2620 !important;
+  color: #86efac !important;
+  border: 1px solid #2b3b30 !important;
+}
+
+body.theme-dark .activity-row strong {
+  color: #ffffff !important;
+}
+
+body.theme-dark .activity-row small {
+  color: #91a296 !important;
+}
+
+body.theme-dark .activity-row time {
+  color: #6d8073 !important;
+}
+
+body.theme-dark .quick-panel {
+  background: #161b18 !important;
+  border: 1px solid #28342c !important;
+  color: #eaefe9 !important;
+}
+
+body.theme-dark .quick-eyebrow {
+  color: #4ade80 !important;
+}
+
+body.theme-dark .quick-panel h3 {
+  color: #ffffff !important;
+}
+
+body.theme-dark .quick-panel h3 em {
+  color: #86efac !important;
+}
+
+body.theme-dark .quick-panel p {
+  color: #92a497 !important;
+}
+
+body.theme-dark .quick-create {
+  color: #4ade80 !important;
+  border-bottom: 1px solid #4ade80 !important;
+}
+
+body.theme-dark .quick-create:hover {
+  color: #86efac !important;
+  border-bottom-color: #86efac !important;
+}
+
+body.theme-dark .quick-art {
+  opacity: 0.1 !important;
+  color: #4ade80 !important;
+}
+
+body.theme-dark .dashboard-footer {
+  border-top: 1px solid #222a25 !important;
+  color: #8a9c8f !important;
+}
+
+body.theme-dark .dashboard-footer a {
+  color: #4ade80 !important;
+}
+
+body.theme-dark .dashboard-footer a:hover {
+  color: #86efac !important;
+}
+
+body.theme-dark .received-invite {
+  background: #151a17 !important;
+  border: 1px solid #253329 !important;
+  color: #eaefe9 !important;
+}
+
+/* Landing Page in Dark Mode */
+body.theme-dark .page-home {
+  background: #0b0d0c;
+  color: #e8f0ea;
+}
+
+body.theme-dark .site-bg {
+  background: radial-gradient(circle at 50% 20%, rgba(30, 42, 34, 0.45) 0%, #0b0d0c 70%);
+}
+
+body.theme-dark .site-header {
+  background: rgba(11, 13, 12, 0.9);
+  border-bottom: 1px solid #1f2722;
+}
+
+body.theme-dark .feature-card {
+  background: #131715;
+  border: 1px solid #222b25;
+  color: #e8f0ea;
+}
+
+body.theme-dark .feature-card:hover {
+  border-color: #3b493f;
+  background: #171d19;
+}
+
+body.theme-dark .feature-card h3 {
+  color: #ffffff;
+}
+
+body.theme-dark .feature-card p {
+  color: #8fa094;
+}
+
+body.theme-dark .workspace-window {
+  background: #101412;
+  border: 1px solid #242d27;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+
+body.theme-dark .window-topbar {
+  background: #141816;
+  border-bottom: 1px solid #222924;
+}
+
+body.theme-dark .window-sidebar {
+  background: #111413;
+  border-right: 1px solid #202723;
+}
+
+body.theme-dark .cta-box {
+  background: #141916;
+  border: 1px solid #242e27;
+  color: #ffffff;
+}
+
+/* Modals & Dialogs in Dark Mode */
+body.theme-dark .app-dialog,
+body.theme-dark .auth-dialog-card,
+body.theme-dark .file-dialog,
+body.theme-dark .create-dialog,
+body.theme-dark .account-dialog {
+  background: #161a18;
+  border: 1px solid #2a342d;
+  color: #f0f5f1;
+}
+
+body.theme-dark .auth-title,
+body.theme-dark .app-dialog h2 {
+  color: #ffffff;
+}
+
+body.theme-dark .form-input,
+body.theme-dark .status-selector,
+body.theme-dark select {
+  background: #0f1211;
+  border: 1px solid #27312a;
+  color: #f0f5f1;
+}
+
+body.theme-dark .form-input:focus,
+body.theme-dark .status-selector:focus {
+  border-color: #4ade80;
+}
+
+body.theme-dark .soft-btn {
+  background: #202823;
+  color: #d1ddd4;
+  border: 1px solid #2a352e;
+}
+
+body.theme-dark .soft-btn:hover {
+  background: #27322b;
+  color: #ffffff;
+}
+
+body.theme-dark .google-auth-button {
+  background: #131715;
+  border: 1px solid #2a342d;
+  color: #e5eee7;
+}
+
+body.theme-dark .google-auth-button:hover {
+  background: #1c221e;
+}
+
+/* Global Topbar Theme Switcher Pill */
+.topbar-theme-toggle {
+  background: #1e2621;
+  border: 1px solid #2b382f;
+  color: #cad8ce;
+  padding: 6px 11px;
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+
+.topbar-theme-toggle:hover {
+  background: #27332a;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+body.theme-light .topbar-theme-toggle {
+  background: #eaefe9;
+  border: 1px solid #d0dbd2;
+  color: #27342b;
+}
+
+body.theme-light .topbar-theme-toggle:hover {
+  background: #dbe4dc;
+}
+
+/* ========================================================
+   3. All-Black VS Code Editor Theme & Reference Mockup Styling
+   ======================================================== */
+
+.editor-shell,
+.project-page .editor-shell {
+  background: #141715 !important;
+  color: #c9ceca !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-height: 0 !important;
+  position: relative !important;
+}
+
+/* File Type Badges (Matches Reference Screenshot) */
+.file-type {
+  font-family: var(--mono, 'DM Mono', monospace);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  line-height: 1;
+}
+.file-type.js, .file-type.jsx, .file-type.mjs { color: #e0d59e !important; }
+.file-type.ts, .file-type.tsx { color: #93c5fd !important; }
+.file-type.css { color: #96bacc !important; }
+.file-type.md { color: #c0a8c3 !important; }
+.file-type.cpp, .file-type.cc, .file-type.c, .file-type.h, .file-type.hpp { color: #86efac !important; }
+.file-type.py { color: #9fc3d3 !important; }
+.file-type.java { color: #fca5a5 !important; }
+.file-type.html, .file-type.htm { color: #f6ad55 !important; }
+.file-type.json { color: #d7d0a2 !important; }
+.file-type.go { color: #38bdf8 !important; }
+.file-type.rs { color: #f472b6 !important; }
+
+/* Editor Tab Bar */
+.editor-tabbar,
+.project-page .editor-tabbar {
+  height: 38px !important;
+  min-height: 38px !important;
+  background: #181b19 !important;
+  border-bottom: 1px solid #232a26 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 0 !important;
+  color: #cdd2cf !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 11px !important;
+}
+
+.editor-tab,
+.project-page .editor-tab {
+  height: 38px !important;
+  padding: 0 16px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  background: #141715 !important;
+  border-right: 1px solid #282e2b !important;
+  border-top: 2px solid #8ba895 !important;
+  color: #ffffff !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  user-select: none !important;
+}
+
+.editor-tab .tab-close {
+  color: #79807b;
+  margin-left: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.editor-tab .tab-close:hover {
+  color: #ffffff;
+}
+
+.tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #8d9690;
+  padding-right: 16px;
+  font-family: var(--mono, monospace);
+  font-size: 12px;
+}
+
+.tab-action-btn {
+  background: transparent;
+  border: none;
+  color: #8d9690;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+
+.tab-action-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tab-more {
+  cursor: pointer;
+  letter-spacing: 1px;
+}
+
+/* Editor Breadcrumb Bar */
+.editor-breadcrumb,
+.project-page .editor-breadcrumb {
+  height: 36px !important;
+  min-height: 36px !important;
+  background: #141715 !important;
+  border-bottom: 1px solid #1f2722 !important;
+  color: #8c9690 !important;
+  font-family: var(--mono, 'DM Mono', monospace) !important;
+  font-size: 11px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 0 18px !important;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.editor-breadcrumb span {
+  color: #5e6862 !important;
+}
+
+.editor-breadcrumb b {
+  color: #c7cac7 !important;
+  font-weight: 500 !important;
+}
+
+/* Editor Code Area */
+.editor-area,
+.project-page .editor-area {
+  background: #141715 !important;
+  background-color: #141715 !important;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+.react-codemirror-wrapper {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  background: #121212 !important;
+}
+
+/* CodeMirror Core Overrides for All-Black Editor Window (Neutral VS Code Dark) */
+.CodeMirror,
+.project-page .CodeMirror,
+.react-codemirror-wrapper .CodeMirror {
+  flex: 1 !important;
+  height: 100% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  background: #121212 !important;
+  background-color: #121212 !important;
+  color: #d0d4d1 !important;
+  font-family: var(--mono, 'DM Mono', monospace) !important;
+  font-size: 12.5px !important;
+  line-height: 2.0 !important;
+}
+
+.CodeMirror-scroll,
+.project-page .CodeMirror-scroll {
+  background: #121212 !important;
+  background-color: #121212 !important;
+  min-height: 100% !important;
+}
+
+.CodeMirror-sizer,
+.project-page .CodeMirror-sizer {
+  background: #121212 !important;
+  background-color: #121212 !important;
+}
+
+.CodeMirror-lines,
+.project-page .CodeMirror-lines {
+  background: #121212 !important;
+  background-color: #121212 !important;
+  padding: 10px 0 28px !important;
+}
+
+.CodeMirror pre.CodeMirror-line,
+.CodeMirror pre.CodeMirror-line-like {
+  padding: 0 18px !important;
+  color: #d0d4d1 !important;
+  line-height: 2.0 !important;
+}
+
+.CodeMirror-gutters,
+.project-page .CodeMirror-gutters {
+  background: #121212 !important;
+  background-color: #121212 !important;
+  border-right: 1px solid #222222 !important;
+  width: 52px !important;
+}
+
+/* Two-digit zero-padded line numbers (01, 02, 03... 14) */
+.CodeMirror-linenumber,
+.project-page .CodeMirror-linenumber {
+  color: #555555 !important;
+  font-family: var(--mono, 'DM Mono', monospace) !important;
+  font-size: 11.5px !important;
+  padding: 0 16px 0 0 !important;
+  text-align: right !important;
+}
+
+.CodeMirror-cursor {
+  border-left: 2px solid #e0e0e0 !important;
+}
+
+.CodeMirror-selected,
+.CodeMirror-focused .CodeMirror-selected {
+  background: #282d33 !important;
+}
+
+.CodeMirror-activeline-background {
+  background: rgba(255, 255, 255, 0.03) !important;
+}
+
+.CodeMirror-matchingbracket {
+  outline: 1px solid #777777 !important;
+  color: #ffffff !important;
+}
+
+/* Reference Screenshot Exact Syntax Highlighting Palette */
+.cm-keyword { color: #c5b1dc !important; font-weight: 500 !important; }
+.cm-def { color: #d7d0a2 !important; font-weight: 500 !important; }
+.cm-variable { color: #9fc3d3 !important; }
+.cm-variable-2 { color: #d7d0a2 !important; }
+.cm-property { color: #9fc3d3 !important; }
+.cm-string, .cm-string-2 { color: #d4b7a1 !important; }
+.cm-number { color: #fca5a5 !important; }
+.cm-atom { color: #c5b1dc !important; }
+.cm-comment { color: #818b86 !important; font-style: italic !important; }
+.cm-operator { color: #c5b1dc !important; }
+.cm-tag { color: #9fc3d3 !important; }
+.cm-attribute { color: #d7d0a2 !important; }
+.cm-builtin, .cm-qualifier, .cm-type { color: #d7d0a2 !important; }
+.cm-meta { color: #c5b1dc !important; }
+
+/* Collapsible Notes / Terminal Strip at bottom of Editor - Neutral Dark */
+.editor-terminal-strip {
+  height: 32px;
+  min-height: 32px;
+  background: #161616;
+  border-top: 1px solid #242424;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-family: var(--mono, monospace);
+  font-size: 10px;
+  color: #999999;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.editor-terminal-strip:hover {
+  background: #202020;
+  color: #ffffff;
+}
+
+.editor-terminal-strip span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.editor-terminal-strip .strip-actions {
+  color: #777777;
+}
+
+/* Sleek Explorer Pane matching Reference Mockup - Neutral VS Code Dark */
+.explorer-pane,
+.project-page .explorer-pane {
+  background: #141414 !important;
+  border-right: 1px solid #222222 !important;
+  color: #b0b0b0 !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 11px !important;
+}
+
+.pane-header,
+.project-page .pane-header {
+  height: 40px !important;
+  background: #181818 !important;
+  border-bottom: 1px solid #222222 !important;
+  color: #888888 !important;
+  font-size: 10px !important;
+  letter-spacing: 0.8px !important;
+  padding: 0 16px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+
+.repo-heading,
+.project-page .repo-heading {
+  background: #181818 !important;
+  border-bottom: 1px solid #222222 !important;
+  color: #d0d0d0 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  padding: 10px 16px !important;
+}
+
+.tree-row,
+.project-page .tree-row {
+  height: 30px !important;
+  color: #b0b0b0 !important;
+  font-size: 11.5px !important;
+  font-family: var(--mono, monospace) !important;
+  gap: 9px !important;
+  padding-left: 16px !important;
+  border-radius: 0 !important;
+  transition: all 0.1s ease;
+}
+
+.tree-row:hover,
+.project-page .tree-row:hover {
+  background: #202020 !important;
+  color: #ffffff !important;
+}
+
+.tree-row.selected,
+.project-page .tree-row.selected {
+  background: #282828 !important;
+  color: #ffffff !important;
+  border-left: 2px solid #ffffff !important;
+}
+
+/* ========================================================
+   4. Button Font Contrast in Dark Mode (White Bg -> Black Font)
+   ======================================================== */
+
+/* Any button with white or light background in dark mode MUST have black font */
+body.theme-dark .version-row button,
+body.theme-dark .dark-btn,
+body.theme-dark .primary-action,
+body.theme-dark .button-primary,
+body.theme-dark .primary-save,
+body.theme-dark .compact-btn.primary-save,
+body.theme-dark .soft-btn,
+body.theme-dark .outline-action,
+body.theme-dark .invite-link-row button,
+body.theme-dark .wide-btn.dark-btn {
+  background-color: #f5f5f5 !important;
+  color: #0c0c0c !important;
+  border-color: #f5f5f5 !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+}
+
+body.theme-dark .version-row button:hover,
+body.theme-dark .dark-btn:hover,
+body.theme-dark .primary-action:hover,
+body.theme-dark .button-primary:hover,
+body.theme-dark .primary-save:hover,
+body.theme-dark .compact-btn.primary-save:hover,
+body.theme-dark .soft-btn:hover,
+body.theme-dark .outline-action:hover,
+body.theme-dark .invite-link-row button:hover {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  border-color: #ffffff !important;
+}
+
+/* Toolbar compact buttons in dark mode - Neutral Slate */
+body.theme-dark .compact-btn:not(.dark):not(.primary-save):not(.run-action) {
+  background: #202020 !important;
+  border-color: #303030 !important;
+  color: #e0e0e0 !important;
+}
+
+body.theme-dark .compact-btn:not(.dark):not(.primary-save):not(.run-action):hover {
+  background: #2a2a2a !important;
+  color: #ffffff !important;
+  border-color: #444444 !important;
+}
+
+/* Run Code Action Button in Dark Mode - Sleek VS Code Style */
+body.theme-dark .run-action,
+body.theme-dark .compact-btn.run-action {
+  background: #202020 !important;
+  border-color: #383838 !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+body.theme-dark .run-action:hover,
+body.theme-dark .compact-btn.run-action:hover {
+  background: #282828 !important;
+  border-color: #555555 !important;
+  color: #ffffff !important;
+}
+
+/* Universal rule: Any button in dark mode with white / near-white background gets black text */
+body.theme-dark button[style*="background: white"],
+body.theme-dark button[style*="background:#fff"],
+body.theme-dark button[style*="background: #fff"],
+body.theme-dark button[style*="background-color: white"],
+body.theme-dark button[style*="background-color:#fff"],
+body.theme-dark button[style*="background-color: #fff"],
+body.theme-dark button[style*="background:#f"],
+body.theme-dark button[style*="background-color:#f"] {
+  color: #0c100e !important;
+  font-weight: 600 !important;
+}
+
+/* ========================================================
+   5. Member ID Visibility & Comprehensive Dark Mode Review
+   ======================================================== */
+
+/* Fix for Member ID Box in Account Modal (Was White-on-White) */
+body.theme-dark .copy-inline {
+  background: #141816 !important;
+  border: 1px solid #28342c !important;
+  border-radius: 7px;
+  padding: 8px 12px;
+}
+
+body.theme-dark .copy-inline code {
+  color: #4ade80 !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.6px !important;
+  background: transparent !important;
+}
+
+body.theme-dark .copy-inline button {
+  background: #233127 !important;
+  border: 1px solid #36483b !important;
+  color: #86efac !important;
+  font-weight: 600 !important;
+  font-size: 11px !important;
+  border-radius: 5px !important;
+  padding: 7px 14px !important;
+  cursor: pointer;
+}
+
+body.theme-dark .copy-inline button:hover {
+  background: #2e4134 !important;
+  color: #ffffff !important;
+  border-color: #4ade80 !important;
+}
+
+/* Member ID in Sidebar Profile */
+body.theme-dark .sidebar-person strong {
+  color: #ffffff !important;
+}
+
+body.theme-dark .sidebar-person small {
+  color: #4ade80 !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+}
+
+/* Member Lines in Team & Access Panel */
+body.theme-dark .member-line {
+  background: #151a17 !important;
+  border-color: #242e27 !important;
+  padding: 12px 14px;
+}
+
+body.theme-dark .member-line strong {
+  color: #ffffff !important;
+  font-size: 12px !important;
+}
+
+body.theme-dark .member-line small {
+  color: #86efac !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 11px !important;
+}
+
+body.theme-dark .role-pill,
+body.theme-dark .pill {
+  background: #1e2a22 !important;
+  border: 1px solid #2e4335 !important;
+  color: #86efac !important;
+  font-family: var(--mono, monospace) !important;
+}
+
+body.theme-dark .pill.viewer {
+  background: #28241e !important;
+  border-color: #43392e !important;
+  color: #f6c27a !important;
+}
+
+/* Member ID Tip & Received Invitations */
+body.theme-dark .member-id-invite-tip {
+  color: #92a497 !important;
+  font-size: 11.5px !important;
+}
+
+body.theme-dark .member-id-invite-tip strong {
+  color: #4ade80 !important;
+  font-family: var(--mono, monospace) !important;
+}
+
+body.theme-dark .received-invite-meta span {
+  color: #92a497 !important;
+}
+
+body.theme-dark .received-invite-meta b {
+  color: #4ade80 !important;
+  font-family: var(--mono, monospace) !important;
+}
+
+/* Modals & Dialogs in Dark Mode */
+body.theme-dark .app-dialog,
+body.theme-dark .auth-dialog-card,
+body.theme-dark .file-dialog,
+body.theme-dark .create-dialog,
+body.theme-dark .account-dialog {
+  background: #141715 !important;
+  border: 1px solid #28332c !important;
+  color: #f0f5f1 !important;
+  box-shadow: 0 25px 70px rgba(0, 0, 0, 0.7) !important;
+}
+
+body.theme-dark .dialog-x {
+  color: #8a9c8f !important;
+}
+
+body.theme-dark .dialog-x:hover {
+  color: #ffffff !important;
+}
+
+body.theme-dark .dialog-kicker {
+  color: #4ade80 !important;
+  font-family: var(--mono, monospace) !important;
+}
+
+body.theme-dark .dialog-description {
+  color: #92a497 !important;
+}
+
+body.theme-dark .field-label {
+  color: #e0eae2 !important;
+}
+
+body.theme-dark .field-label b,
+body.theme-dark .field-label span {
+  color: #8ca092 !important;
+}
+
+body.theme-dark .field-tip,
+body.theme-dark .invitation-explain {
+  color: #8a9c8f !important;
+}
+
+/* Form Inputs & Selects in Dark Mode */
+body.theme-dark .form-input,
+body.theme-dark .status-selector,
+body.theme-dark select {
+  background: #0f1211 !important;
+  border: 1px solid #28332b !important;
+  color: #ffffff !important;
+}
+
+body.theme-dark .form-input::placeholder {
+  color: #5c6e63 !important;
+}
+
+body.theme-dark .form-input:focus,
+body.theme-dark .status-selector:focus {
+  border-color: #4ade80 !important;
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.15) !important;
+}
+
+/* Wizard Choices in Dark Mode */
+body.theme-dark .language-choice {
+  background: #151a17 !important;
+  border: 1px solid #28332c !important;
+  color: #e5eee8 !important;
+}
+
+body.theme-dark .language-choice.chosen {
+  background: #1a2a20 !important;
+  border-color: #4ade80 !important;
+}
+
+body.theme-dark .lang-icon {
+  background: #202b23 !important;
+  color: #86efac !important;
+}
+
+body.theme-dark .owner-row {
+  background: #151a17 !important;
+  border: 1px solid #27332b !important;
+}
+
+body.theme-dark .owner-pill {
+  background: #202b23 !important;
+  color: #86efac !important;
+}
+
+body.theme-dark .invite-check {
+  background: #141816 !important;
+  border: 1px solid #27332b !important;
+  color: #e5eee8 !important;
+}
+
+body.theme-dark .wizard-step.active {
+  color: #4ade80 !important;
+  font-weight: 600 !important;
+}
+
+body.theme-dark .wizard-step {
+  color: #7a8b80 !important;
+}
+
+body.theme-dark .wizard-steps i {
+  background: #27342b !important;
+}
+
+/* Project Settings Box & Banner */
+body.theme-dark .project-setting-box {
+  background: #151a17 !important;
+  border: 1px solid #253128 !important;
+  color: #dce7df !important;
+}
+
+body.theme-dark .project-setting-box p {
+  color: #8a9c8f !important;
+}
+
+body.theme-dark .project-banner {
+  background: #18231c !important;
+  border-bottom: 1px solid #25382b !important;
+  color: #a3d9b0 !important;
+}
+
+body.theme-dark .project-banner button {
+  color: #4ade80 !important;
+}
+
+body.theme-dark .readonly-note {
+  color: #8a9c8f !important;
+}
+
+/* Ensure right pane in dark mode is dark with crisp contrast */
+body.theme-dark .right-pane {
+  background: #121614 !important;
+  border-left: 1px solid #232b26 !important;
+  color: #dce7df !important;
+}
+
+body.theme-dark .right-tabs {
+  background: #0f1311 !important;
+  border-bottom: 1px solid #232b26 !important;
+}
+
+body.theme-dark .right-pane-body {
+  background: #121614 !important;
+  color: #dce7df !important;
+}
+
+body.theme-dark .panel-heading {
+  color: #ffffff !important;
+}
+
+body.theme-dark .panel-hint {
+  color: #899a8e !important;
+}
+
+body.theme-dark .save-message {
+  border-top: 1px solid #232b26 !important;
+}
+
+body.theme-dark .save-message input {
+  background: #0c0f0d !important;
+  border: 1px solid #232b26 !important;
+  color: #e5f0e8 !important;
+}
+
+body.theme-dark .save-message input:focus {
+  border-color: #4ade80 !important;
+}
+
+/* Toasts in Dark Mode */
+body.theme-dark .toast {
+  background: #161e19 !important;
+  border: 1px solid #2e4435 !important;
+  color: #f0f5f1 !important;
+}
+
+/* Member ID Chips, Invites and Received Cards in Dark Mode */
+body.theme-dark .member-id-chip {
+  background: #1b2820 !important;
+  border: 1px solid #2e4435 !important;
+  color: #86efac !important;
+}
+
+body.theme-dark .member-invite-row,
+body.theme-dark .received-invite {
+  background: #151a17 !important;
+  border: 1px solid #253329 !important;
+}
+
+body.theme-dark .member-invite-row strong,
+body.theme-dark .received-invite strong {
+  color: #ffffff !important;
+}
+
+body.theme-dark .member-invite-row small,
+body.theme-dark .received-invite small {
+  color: #8fa294 !important;
+}
+
+body.theme-dark .invite-controls button {
+  background: #202b23 !important;
+  border: 1px solid #324337 !important;
+  color: #d1ded4 !important;
+}
+
+body.theme-dark .invite-controls button:hover {
+  background: #2a382e !important;
+  color: #ffffff !important;
+}
+
+body.theme-dark .invite-controls .invite-accept {
+  background: #225433 !important;
+  border-color: #2e7546 !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+/* Window Topbar Header & Dots */
+.window-topbar-header {
+  height: 42px !important;
+  min-height: 42px !important;
+  background: #191c1a !important;
+  border-bottom: 1px solid #262c28 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 0 16px !important;
+  font-family: var(--mono, monospace) !important;
+  font-size: 11px !important;
+  color: #b9bebe !important;
+  position: relative !important;
+  z-index: 5 !important;
+}
+
+.window-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 12px;
+}
+
+.window-dots b {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.window-dots b:nth-child(1) { background: #ff5f56; border: 1px solid #e0443e; }
+.window-dots b:nth-child(2) { background: #ffbd2e; border: 1px solid #dea123; }
+.window-dots b:nth-child(3) { background: #27c93f; border: 1px solid #1aab29; }
+
+.window-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #cdd5cf;
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.window-title span {
+  color: #ffffff;
+}
+
+.window-logo {
+  color: #4ade80 !important;
+  font-weight: 700 !important;
+}
+
+/* ========================================================
+   6. Fixed Navigation Bar, Rich Footer & Developer Showcase
+   ======================================================== */
+
+/* Fixed / Sticky Navigation Bar on Dashboard */
+.dashboard-topbar-fixed {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 100 !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  background: rgba(251, 251, 249, 0.94) !important;
+  border-bottom: 1px solid var(--line, #e2e5e0) !important;
+  transition: background 0.2s ease, border-color 0.2s ease !important;
+}
+
+body.theme-dark .dashboard-topbar-fixed {
+  background: rgba(18, 22, 20, 0.94) !important;
+  border-bottom: 1px solid #232c26 !important;
+}
+
+.topbar-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 18px;
+}
+
+.topbar-nav-btn {
+  background: transparent;
+  border: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #65756a;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.topbar-nav-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: #171c19;
+}
+
+body.theme-dark .topbar-nav-btn {
+  color: #9ab0a1;
+}
+
+body.theme-dark .topbar-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+}
+
+/* Delete Project Button on Cards */
+.project-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-card-del-btn {
+  background: transparent;
+  border: none;
+  color: #92a497;
+  font-size: 13px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.project-card-del-btn:hover {
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.1);
+}
+
+.project-card-del-btn[title*="Rename"]:hover,
+.project-card-del-btn[title*="invitation"]:hover {
+  color: #38bdf8 !important;
+  background: rgba(56, 189, 248, 0.12) !important;
+}
+
+body.theme-dark .project-card-del-btn[title*="Rename"]:hover,
+body.theme-dark .project-card-del-btn[title*="invitation"]:hover {
+  color: #7dd3fc !important;
+  background: rgba(56, 189, 248, 0.2) !important;
+}
+
+.danger-btn-solid {
+  background: #e11d48 !important;
+  color: #ffffff !important;
+  border: 1px solid #be123c !important;
+  padding: 10px 18px !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.danger-btn-solid:hover {
+  background: #f43f5e !important;
+  border-color: #e11d48 !important;
+}
+
+/* Rich Editorial Footer */
+.rich-dashboard-footer {
+  margin-top: 60px;
+  padding-top: 40px;
+  padding-bottom: 40px;
+  border-top: 1px solid #dce2da;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+
+body.theme-dark .rich-dashboard-footer {
+  border-top-color: #242d27;
+}
+
+.footer-top-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 32px;
+}
+
+@media (max-width: 768px) {
+  .footer-top-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+.footer-brand h4 {
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footer-brand p {
+  font-size: 12px;
+  color: #79867e;
+  line-height: 1.6;
+  max-width: 320px;
+  margin: 0 0 14px 0;
+}
+
+body.theme-dark .footer-brand p {
+  color: #8fa394;
+}
+
+.footer-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #e8eee8;
+  color: #2e593a;
+  border: 1px solid #c9d8cb;
+}
+
+body.theme-dark .footer-status-pill {
+  background: #19251d;
+  color: #4ade80;
+  border-color: #294532;
+}
+
+.footer-col h5 {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #65756b;
+  margin: 0 0 14px 0;
+}
+
+body.theme-dark .footer-col h5 {
+  color: #8fa394;
+}
+
+.footer-links-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.footer-links-list a,
+.footer-links-list button {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  font-size: 12px;
+  color: #4f5f54;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.footer-links-list a:hover,
+.footer-links-list button:hover {
+  color: #171c19;
+}
+
+body.theme-dark .footer-links-list a,
+body.theme-dark .footer-links-list button {
+  color: #a4b8ab;
+}
+
+body.theme-dark .footer-links-list a:hover,
+body.theme-dark .footer-links-list button:hover {
+  color: #4ade80;
+}
+
+/* Social Media Links in Footer */
+.social-links-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.social-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid #d4ddd5;
+  background: #ffffff;
+  color: #313f35;
+  font-size: 11px;
+  font-family: var(--mono);
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.social-link-btn:hover {
+  border-color: #171c19;
+  background: #f1f4f1;
+  color: #171c19;
+}
+
+body.theme-dark .social-link-btn {
+  background: #171c19;
+  border-color: #27342b;
+  color: #d1ded4;
+}
+
+body.theme-dark .social-link-btn:hover {
+  background: #202823;
+  border-color: #4ade80;
+  color: #ffffff;
+}
+
+.social-icon {
+  font-size: 14px;
+}
+
+.footer-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #e1e7df;
+  padding-top: 18px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #8c9b90;
+}
+
+body.theme-dark .footer-bottom-bar {
+  border-top-color: #222924;
+  color: #7d9082;
+}
+
+/* Developers Grid in About Us Modal */
+.developers-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-top: 20px;
+}
+
+@media (max-width: 600px) {
+  .developers-modal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.developer-card {
+  background: #f7f9f6;
+  border: 1px solid #dfe5de;
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.developer-card:hover {
+  transform: translateY(-2px);
+  border-color: #86a892;
+}
+
+body.theme-dark .developer-card {
+  background: #151a17;
+  border-color: #26332a;
+}
+
+body.theme-dark .developer-card:hover {
+  border-color: #4ade80;
+}
+
+.dev-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dev-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #25332a;
+  color: #4ade80;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+  flex-shrink: 0;
+  border: 1px solid #36483c;
+}
+
+.dev-head-info strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #171c19;
+}
+
+body.theme-dark .dev-head-info strong {
+  color: #ffffff;
+}
+
+.dev-head-info small {
+  display: block;
+  font-size: 11px;
+  color: #4ade80;
+  font-family: var(--mono);
+}
+
+.dev-card-bio {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #55665b;
+  margin: 0;
+}
+
+body.theme-dark .dev-card-bio {
+  color: #a3b8ab;
+}
+
+.dev-skills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: auto;
+}
+
+.dev-skill-pill {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #e6eee7;
+  color: #37533f;
+  border: 1px solid #cbd8cd;
+}
+
+body.theme-dark .dev-skill-pill {
+  background: #1c2620;
+  color: #86efac;
+  border-color: #2b3d30;
+}
+
+/* User Profile Modal Enhancements */
+.profile-modal-avatar-section {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 22px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e1e7de;
+}
+
+body.theme-dark .profile-modal-avatar-section {
+  border-bottom-color: #242d27;
+}
+
+.profile-img-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #4ade80;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.profile-avatar-fallback {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #25332a;
+  color: #4ade80;
+  display: grid;
+  place-items: center;
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 700;
+  border: 2px solid #4ade80;
+}
+
+.profile-avatar-upload-btn {
+  border: 1px solid #d4ddd5;
+  background: #ffffff;
+  color: #27342b;
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 11px;
+  font-family: var(--mono);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body.theme-dark .profile-avatar-upload-btn {
+  background: #1a221d;
+  border-color: #2c3a30;
+  color: #e5eee8;
+}
+
+.profile-fields-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 500px) {
+  .profile-fields-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ========================================================
+   9. Specific Enhancements for User Request Items 1-9
+   ======================================================== */
+
+/* Item 7: Global Smooth Scrolling */
+html {
+  scroll-behavior: smooth !important;
+}
+
+/* Item 8: Navigation Bar Fixed to Top & Never Hides on Scroll */
+.site-header {
+  position: sticky !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  z-index: 1000 !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  background: rgba(251, 251, 249, 0.95) !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+body.theme-dark .site-header {
+  background: rgba(13, 13, 13, 0.95) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+/* High Contrast Navigation Bar & Header Hover in Dark Mode */
+body.theme-dark .brand-word {
+  color: #ffffff !important;
+}
+
+body.theme-dark .brand-period {
+  color: #8a8d87 !important;
+}
+
+body.theme-dark .brand-icon {
+  background: #181818 !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+body.theme-dark .site-nav {
+  color: #a0a5a2 !important;
+}
+
+body.theme-dark .site-nav a {
+  color: #a8ada9 !important;
+  padding: 6px 12px !important;
+  border-radius: 6px !important;
+  transition: all 0.2s ease !important;
+}
+
+body.theme-dark .site-nav a:hover,
+body.theme-dark .site-nav a:focus {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3) !important;
+}
+
+body.theme-dark .header-login {
+  color: #c0c5c2 !important;
+  padding: 10px 16px !important;
+  border-radius: 8px !important;
+  transition: all 0.2s ease !important;
+}
+
+body.theme-dark .header-login:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+body.theme-dark .header-signup {
+  background: #ffffff !important;
+  color: #0d0d0d !important;
+  font-weight: 700 !important;
+  border-radius: 8px !important;
+  transition: all 0.2s ease !important;
+}
+
+body.theme-dark .header-signup:hover {
+  background: #e6e6e6 !important;
+  color: #000000 !important;
+  transform: translateY(-2px) !important;
+  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.16) !important;
+}
+
+body.theme-dark .topbar-theme-toggle {
+  background: #1a1a1a !important;
+  color: #e2e4e2 !important;
+  border: 1px solid #333333 !important;
+  border-radius: 8px !important;
+  padding: 6px 12px !important;
+  transition: all 0.2s ease !important;
+}
+
+body.theme-dark .topbar-theme-toggle:hover {
+  background: #282828 !important;
+  color: #ffffff !important;
+  border-color: #555555 !important;
+}
+
+body.theme-dark .topbar-nav-btn {
+  color: #9ab0a1 !important;
+  border-radius: 6px !important;
+  transition: all 0.15s ease !important;
+}
+
+body.theme-dark .topbar-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+}
+
+body.theme-dark .topbar-nav-btn.active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+body.theme-dark .topbar-btn,
+body.theme-dark .topbar-icon-btn {
+  background: #1e1e1e !important;
+  color: #d4d4d4 !important;
+  border-color: #333333 !important;
+  transition: all 0.15s ease !important;
+}
+
+body.theme-dark .topbar-btn:hover,
+body.theme-dark .topbar-icon-btn:hover {
+  background: #2c2c2c !important;
+  color: #ffffff !important;
+  border-color: #555555 !important;
+}
+
+body.theme-dark .crumb {
+  color: #888888 !important;
+}
+
+body.theme-dark .crumb span {
+  color: #555555 !important;
+}
+
+/* Mobile Navigation in Dark Mode */
+@media (max-width: 760px) {
+  body.theme-dark .site-nav {
+    background: #141414 !important;
+    border-bottom: 1px solid #262626 !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6) !important;
+  }
+  body.theme-dark .site-nav > a {
+    color: #cccccc !important;
+    border-bottom: 1px solid #222222 !important;
+  }
+  body.theme-dark .site-nav > a:hover {
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+  }
+  body.theme-dark .mobile-nav-auth button {
+    background: #202020 !important;
+    color: #ffffff !important;
+    border: 1px solid #333333 !important;
+  }
+  body.theme-dark .mobile-nav-auth button:hover {
+    background: #2e2e2e !important;
+    color: #ffffff !important;
+  }
+  body.theme-dark .mobile-nav-signup {
+    background: #ffffff !important;
+    color: #0d0d0d !important;
+  }
+  body.theme-dark .mobile-nav-signup:hover {
+    background: #e6e6e6 !important;
+    color: #000000 !important;
+  }
+  body.theme-dark .menu-toggle {
+    background: #1c1c1c !important;
+    border-color: #333333 !important;
+  }
+  body.theme-dark .menu-toggle span {
+    background: #ffffff !important;
+  }
+}
+
+/* Footer Navigation and Links in Dark Mode */
+body.theme-dark .footer-nav a:hover,
+body.theme-dark .text-link:hover,
+body.theme-dark .back-top:hover {
+  color: #ffffff !important;
+}
+
+.dashboard-topbar-fixed,
+body.theme-dark .dashboard-topbar-fixed,
+.app-topbar,
+body.theme-dark .app-topbar {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 1000 !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+/* Item 1: Floating White Boxes on 3D Geometry (Text must be clearly visible in dark mode) */
+.floating-tag {
+  color: #111413 !important;
+  font-weight: 600 !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+}
+
+.floating-tag span,
+.floating-tag .tiny-dot {
+  color: #111413 !important;
+}
+
+.floating-tag .tiny-dot {
+  background: #111413 !important;
+}
+
+body.theme-dark .floating-tag {
+  background: #ffffff !important;
+  color: #0d0d0d !important;
+  border: 1px solid #ffffff !important;
+  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.65) !important;
+}
+
+body.theme-dark .floating-tag span {
+  color: #0d0d0d !important;
+  font-weight: 700 !important;
+}
+
+body.theme-dark .floating-tag .tiny-dot {
+  background: #0d0d0d !important;
+}
+
+/* Item 2: Main button arrow inside box must be white in dark mode */
+.button-arrow {
+  color: #ffffff !important;
+}
+
+body.theme-dark .button-arrow {
+  color: #ffffff !important;
+  background: #333333 !important;
+}
+
+body.theme-dark .button-primary:hover .button-arrow {
+  color: #ffffff !important;
+}
+
+/* Item 3: "Everything clicks when it connects." in dark mode:
+   All words except "connects." should be solid black */
+body.theme-dark #workspace-title {
+  color: #000000 !important;
+}
+
+body.theme-dark #workspace-title span {
+  color: #727773 !important;
+}
+
+/* Item 4: Increase space at the top of 2nd image (Capabilities / Features) */
+.features,
+.features-section,
+section#features {
+  padding-top: 120px !important;
+  padding-bottom: 95px !important;
+}
+
+.features .section-heading,
+section#features .section-heading {
+  margin-top: 8px !important;
+  margin-bottom: 46px !important;
+}
+
+/* Item 5: About Us Section - Portrait Split Layout (Strictly Black & White Typography) */
+.about-portrait-list {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+  width: 100%;
+}
+
+.dev-portrait-card {
+  display: flex;
+  align-items: stretch;
+  gap: 40px;
+  background: #ffffff;
+  border: 1px solid #e5e5e5;
+  border-radius: 16px;
+  padding: 32px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.dev-portrait-card:hover {
+  transform: translateY(-2px);
+  border-color: #000000;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08);
+}
+
+body.theme-dark .dev-portrait-card {
+  background: #141414 !important;
+  border-color: #262626 !important;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5) !important;
+}
+
+body.theme-dark .dev-portrait-card:hover {
+  border-color: #555555 !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7) !important;
+}
+
+.dev-portrait-left {
+  width: 270px;
+  min-width: 270px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dev-portrait-photo-box {
+  width: 100%;
+  height: 340px;
+  border-radius: 12px;
+  background: #f4f4f4;
+  border: 1px solid #e0e0e0;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.theme-dark .dev-portrait-photo-box {
+  background: #1a1a1a !important;
+  border-color: #2a2a2a !important;
+}
+
+.dev-portrait-avatar-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dev-portrait-monogram {
+  font-family: var(--display);
+  font-size: 56px;
+  font-weight: 700;
+  color: #111111;
+  letter-spacing: -1.5px;
+}
+
+body.theme-dark .dev-portrait-monogram {
+  color: #ffffff !important;
+}
+
+.dev-portrait-watermark {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: #888888;
+  text-transform: uppercase;
+}
+
+body.theme-dark .dev-portrait-watermark {
+  color: #888888 !important;
+}
+
+.dev-portrait-tag-pill {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.5px;
+  text-align: center;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: #f0f0f0;
+  color: #111111;
+  border: 1px solid #dcdcdc;
+  font-weight: 600;
+}
+
+body.theme-dark .dev-portrait-tag-pill {
+  background: #202020 !important;
+  color: #ffffff !important;
+  border-color: #333333 !important;
+}
+
+.dev-portrait-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.dev-portrait-eyebrow {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: #666666;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+body.theme-dark .dev-portrait-eyebrow {
+  color: #888888 !important;
+}
+
+.dev-portrait-name {
+  font-family: var(--display);
+  font-size: clamp(28px, 3.2vw, 36px);
+  font-weight: 700;
+  color: #000000;
+  margin: 0;
+  letter-spacing: -1px;
+  line-height: 1.15;
+}
+
+body.theme-dark .dev-portrait-name {
+  color: #ffffff !important;
+}
+
+.dev-portrait-role {
+  font-family: var(--sans);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #222222;
+  line-height: 1.4;
+  margin: 0;
+}
+
+body.theme-dark .dev-portrait-role {
+  color: #d4d4d4 !important;
+}
+
+.dev-portrait-bio {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: #444444;
+  margin: 8px 0 16px;
+}
+
+body.theme-dark .dev-portrait-bio {
+  color: #a4a4a4 !important;
+}
+
+.dev-portrait-skills-block {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid #eeeeee;
+}
+
+body.theme-dark .dev-portrait-skills-block {
+  border-top-color: #262626 !important;
+}
+
+.skills-heading {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 1.2px;
+  color: #666666;
+  text-transform: uppercase;
+  display: block;
+  margin-bottom: 10px;
+}
+
+body.theme-dark .skills-heading {
+  color: #888888 !important;
+}
+
+/* Strictly Black & White Skill Pills */
+.dev-skill-pill-bw {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 5px 11px;
+  border-radius: 5px;
+  background: #f2f2f2;
+  color: #111111;
+  border: 1px solid #d4d4d4;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.dev-skill-pill-bw:hover {
+  background: #000000;
+  color: #ffffff;
+  border-color: #000000;
+}
+
+body.theme-dark .dev-skill-pill-bw {
+  background: #202020 !important;
+  color: #ffffff !important;
+  border-color: #333333 !important;
+}
+
+body.theme-dark .dev-skill-pill-bw:hover {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border-color: #ffffff !important;
+}
+
+@media (max-width: 768px) {
+  .dev-portrait-card {
+    flex-direction: column;
+    padding: 24px;
+    gap: 24px;
+  }
+  .dev-portrait-left {
+    width: 100%;
+    min-width: 0;
+  }
+  .dev-portrait-photo-box {
+    height: 280px;
+  }
+}
+
+/* Item 9: Reduce Greenish Effect across Workspace */
+body.theme-dark .window-logo {
+  color: #e0e0e0 !important;
+}
+
+body.theme-dark .window-topbar-header {
+  background: #141414 !important;
+  border-bottom: 1px solid #222222 !important;
+}
+
+body.theme-dark .window-topbar {
+  background: #141414 !important;
+  border-bottom: 1px solid #222222 !important;
+}
+
+body.theme-dark .window-sidebar {
+  background: #121212 !important;
+  border-right: 1px solid #222222 !important;
+}
+
+body.theme-dark .window-code {
+  background: #121212 !important;
+}
+
+body.theme-dark .code-tabs {
+  background: #181818 !important;
+  border-bottom: 1px solid #222222 !important;
+}
+
+body.theme-dark .code-tab {
+  background: #121212 !important;
+  border-right: 1px solid #222222 !important;
+  border-top: 1px solid #ffffff !important;
+}
+
+body.theme-dark .code-breadcrumb {
+  background: #141414 !important;
+  border-bottom: 1px solid #222222 !important;
+}
+
+body.theme-dark .editor-terminal {
+  background: #141414 !important;
+  border-top: 1px solid #222222 !important;
+}
+
+body.theme-dark .editor-terminal-head {
+  border-bottom: 1px solid #222222 !important;
+}
+
+body.theme-dark .window-statusbar {
+  background: #181818 !important;
+  border-top: 1px solid #222222 !important;
+}
+
+body.theme-dark .pill,
+body.theme-dark .role-pill {
+  background: #202020 !important;
+  border-color: #333333 !important;
+  color: #e0e0e0 !important;
+}
+
+body.theme-dark .member-line small {
+  color: #999999 !important;
+}
+
+body.theme-dark .sidebar-person small {
+  color: #999999 !important;
+}
+
+body.theme-dark .member-id-invite-tip strong {
+  color: #ffffff !important;
+}
+
+body.theme-dark .toast {
+  background: #1a1a1a !important;
+  border-color: #333333 !important;
+  color: #ffffff !important;
+}
+
+/* ========================================================
+   10. Real-time Collaborative Cursors & Presence Tracking
+   ======================================================== */
+
+.remote-caret-container {
+  position: relative !important;
+  display: inline-block !important;
+  width: 0 !important;
+  height: 0 !important;
+  vertical-align: text-top !important;
+  pointer-events: none !important;
+  z-index: 100 !important;
+}
+
+.remote-caret-bar {
+  position: absolute !important;
+  top: -2px !important;
+  left: -1px !important;
+  width: 2px !important;
+  height: 22px !important;
+  border-radius: 1px !important;
+  pointer-events: none !important;
+  animation: remoteCaretBlink 1.4s ease-in-out infinite !important;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.45) !important;
+}
+
+@keyframes remoteCaretBlink {
+  0%, 100% { opacity: 1; transform: scaleY(1); }
+  50% { opacity: 0.65; transform: scaleY(0.96); }
+}
+
+.remote-caret-flag {
+  position: absolute !important;
+  bottom: calc(100% + 2px) !important;
+  left: -2px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 2px 7px !important;
+  font-family: var(--mono, 'DM Mono', monospace) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  color: #ffffff !important;
+  border-radius: 4px 4px 4px 0 !important;
+  white-space: nowrap !important;
+  pointer-events: auto !important;
+  cursor: default !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45) !important;
+  transform-origin: bottom left !important;
+  animation: remoteFlagPop 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) !important;
+  user-select: none !important;
+  z-index: 110 !important;
+}
+
+@keyframes remoteFlagPop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.remote-caret-typing {
+  display: inline-block !important;
+  font-size: 10px !important;
+  animation: remoteTypingWiggle 0.6s infinite alternate !important;
+}
+
+@keyframes remoteTypingWiggle {
+  from { transform: translateY(0); }
+  to { transform: translateY(-2px); }
+}
+
+.remote-selection {
+  border-radius: 2px !important;
+  box-decoration-break: clone !important;
+  -webkit-box-decoration-break: clone !important;
+}
+
+/* Collaborators Presence Bar in Topbar */
+.collab-presence-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  padding: 2px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  height: 28px;
+  cursor: default;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.collab-presence-bar:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+body.theme-dark .collab-presence-bar {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.collab-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.collab-avatar-pill {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  border: 2px solid #141715;
+  margin-left: -6px;
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.15s ease, z-index 0.15s ease;
+}
+
+.collab-avatar-pill:first-child {
+  margin-left: 0;
+}
+
+.collab-avatar-pill:hover {
+  transform: translateY(-2px) scale(1.18);
+  z-index: 10;
+}
+
+.collab-count-badge {
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  color: #8fa395;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+body.theme-dark .collab-count-badge {
+  color: #a3b8aa;
+}
+
+.collab-count-dot {
+  width: 6px;
+  height: 6px;
+  background: #22c55e;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 2px;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.6);
+  animation: pulseDot 2s infinite ease-in-out;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
