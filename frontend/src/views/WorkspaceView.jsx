@@ -663,18 +663,17 @@ export function WorkspaceView({ projectId, onNavigate }) {
         const isFolder = fileModalMode === 'folder';
         const newId = 'node_' + Math.random().toString(36).slice(2, 10);
         const newNode = {
-          id: newId,
           name,
           parentId: fileModalParent,
           type: isFolder ? 'folder' : 'file',
           content: '',
-          language: isFolder ? '' : (project?.language || 'other'),
+          language: isFolder ? '' : (detectLanguage(name) || project?.language || 'other'),
           revision: 0,
           trashed: false
         };
 
         if (isFirebaseConfigured && db) {
-          const nodeDoc = doc(filesRef(projectId));
+          const nodeDoc = nodeRef(projectId, newId);
           const batch = writeBatch(db);
           const now = serverTimestamp();
           batch.set(nodeDoc, {
@@ -695,7 +694,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
           }
           await batch.commit();
         } else {
-          const updated = [...nodes, newNode];
+          const updated = [...nodes, { id: newId, ...newNode }];
           localStorage.setItem(`rotsac-nodes-${projectId}`, JSON.stringify(updated));
           setNodes(updated);
           syncProjectFiles(projectId, project, updated).catch(() => {});
