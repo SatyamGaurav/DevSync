@@ -4,6 +4,15 @@
   publish = "dist"
 [build.environment]
   NODE_VERSION = "24.12.0"
+
+[context.deploy-preview]
+  command = '''
+    backend_origin="${VITE_API_BASE_URL%/}"
+    case "$backend_origin" in https://*) ;; *) exit 1 ;; esac
+    VITE_API_BASE_URL="$DEPLOY_PRIME_URL" npm run build &&
+      printf '/api/* %s/api/:splat 200\n' "$backend_origin" > dist/_redirects
+  '''
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

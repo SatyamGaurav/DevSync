@@ -1,13 +1,7 @@
-// Optimized execution runner for RotSac React
-// Features:
-// 1. Instant in-browser Web Worker for JavaScript (<3ms, zero network lag)
-// 2. Persistent warm Pyodide worker for Python (subsequent runs ~20ms, no re-downloading)
-// 3. Fast Node.js / Docker execution backend for C++, C, Java, Go, Rust, Python
-// 4. Live HTML/CSS preview sandbox
-// 5. Test pass/fail assertion vs expected output
-
 import { auth } from '../services/firebase';
 import { apiUrl } from '../services/api';
+import { runInBrowser } from './browserRunner';
+import { runInCompilerExplorer, usesPublicCompiler } from './compilerExplorer';
 
 const EXTENSIONS = {
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
@@ -21,83 +15,6 @@ const EXTENSIONS = {
   md: 'markdown', json: 'json', txt: 'text'
 };
 
-const PYODIDE_CDN = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/';
-
-// Singleton Pyodide Web Worker for caching Python WASM runtime
-let cachedPyodideWorker = null;
-let pyodideLoadingPromise = null;
-
-function getWarmPyodideWorker() {
-  if (cachedPyodideWorker) return cachedPyodideWorker;
-
-  const workerCode = `
-    let pyInstance = null;
-    let currentId = null;
-    const CDN = ${JSON.stringify(PYODIDE_CDN)};
-
-    self.onmessage = async (e) => {
-      const data = e.data;
-      if (!data) return;
-
-      if (data.type === 'warm') {
-        try {
-          if (!pyInstance) {
-            importScripts(CDN + 'pyodide.js');
-            pyInstance = await loadPyodide({ indexURL: CDN });
-            self.postMessage({ kind: 'warmed' });
-          }
-        } catch (err) {
-          self.postMessage({ kind: 'warm_error', text: err?.message });
-        }
-        return;
-      }
-
-      if (data.type === 'run') {
-        const { id, code, stdin } = data;
-        currentId = id;
-        const send = (kind, text) => self.postMessage({ kind, text, id: currentId });
-
-        try {
-          if (!pyInstance) {
-            send('loading', 'Loading Python WebAssembly runtime (first load only)…');
-            try {
-              importScripts(CDN + 'pyodide.js');
-            } catch (err) {
-              throw new Error('Failed to load pyodide.js from CDN: ' + (err?.message || err));
-            }
-            pyInstance = await loadPyodide({ indexURL: CDN });
-          }
-
-          const inputLines = String(stdin || '').split(/\\r?\\n/);
-          pyInstance.setStdin({ stdin: () => inputLines.length ? inputLines.shift() : null });
-          pyInstance.setStdout({ batched: msg => send('stdout', msg) });
-          pyInstance.setStderr({ batched: msg => send('stderr', msg) });
-
-          send('started', '');
-          await pyInstance.runPythonAsync(code);
-          send('done', '');
-        } catch (err) {
-          send('error', err?.stack || err?.message || String(err));
-        }
-      }
-    };
-  `;
-
-  const blob = new Blob([workerCode], { type: 'text/javascript' });
-  const url = URL.createObjectURL(blob);
-  cachedPyodideWorker = new Worker(url);
-  URL.revokeObjectURL(url);
-  return cachedPyodideWorker;
-}
-
-// Pre-warm Pyodide in background so when user runs Python, it executes instantly
-export function prewarmPyodide() {
-  try {
-    const worker = getWarmPyodideWorker();
-    worker.postMessage({ type: 'warm' });
-  } catch {}
-}
-
 export function detectLanguage(filename) {
   const ext = (filename || '').split('.').pop().toLowerCase();
   return EXTENSIONS[ext] || null;
@@ -109,7 +26,7 @@ export class CodeRunner {
     this.onStatusChange = onStatusChange;
     this.getExpectedOutput = getExpectedOutput;
     this.activeRun = null;
-    this.activeWorker = null;
+    this.disposeBrowser = null;
     this.activeController = null;
     this.capturedStdout = '';
   }
@@ -121,10 +38,8 @@ export class CodeRunner {
   stop(silent = false) {
     if (!this.activeRun) return;
 
-    if (this.activeWorker) {
-      try { this.activeWorker.terminate(); } catch {}
-      this.activeWorker = null;
-    }
+    this.disposeBrowser?.();
+    this.disposeBrowser = null;
 
     if (this.activeController) {
       try { this.activeController.abort(); } catch {}
@@ -167,14 +82,15 @@ export class CodeRunner {
     );
 
     this.activeRun = null;
-    this.activeWorker = null;
+    this.disposeBrowser?.();
+    this.disposeBrowser = null;
     this.activeController = null;
 
     const finalStatus = (testPassed === false) ? 'TEST FAILED' : (isGood ? 'FINISHED' : 'ERROR');
     this.onStatusChange?.(finalStatus, false);
   }
 
-  async run({ name, code, stdin = '', projectId, pythonRuntime = 'node' }) {
+  async run({ name, code, stdin = '', projectId, pythonRuntime = 'browser', allowExternalRun = false }) {
     if (this.activeRun) this.stop(true);
 
     const lang = detectLanguage(name);
@@ -190,6 +106,10 @@ export class CodeRunner {
       return;
     }
 
+    const publicCompiler = usesPublicCompiler(lang);
+    if (publicCompiler && !allowExternalRun) return;
+    const browserPython = lang === 'python' && (import.meta.env.PROD || pythonRuntime === 'browser');
+
     const runId = Math.random().toString(36).slice(2);
     this.activeRun = { id: runId, lang, name, startTime: performance.now() };
     this.capturedStdout = '';
@@ -197,11 +117,11 @@ export class CodeRunner {
 
     const runtimeNote = (lang === 'javascript')
       ? 'Instant Web Worker'
-      : (lang === 'python' && pythonRuntime === 'browser')
+      : browserPython
         ? 'Browser Pyodide (WASM)'
         : (lang === 'html' || lang === 'css')
           ? 'Live Preview'
-          : 'Fast Node Runner';
+          : publicCompiler ? 'Compiler Explorer' : 'Local Node Runner';
 
     this.onOutput?.(`▶ Running ${name} (${lang.toUpperCase()}) · ${runtimeNote}\n`, 'info');
 
@@ -212,123 +132,66 @@ export class CodeRunner {
       return;
     }
 
-    // 2. JavaScript -> Instant in-browser Web Worker (<3ms!)
-    if (lang === 'javascript') {
-      return this.runBrowserJS(code, stdin, runId);
+    if (lang === 'javascript' || browserPython) {
+      return this.runBrowser(lang, code, stdin, runId);
     }
 
-    // 3. Python (Browser runtime chosen) -> Warm Pyodide Worker
-    if (lang === 'python' && pythonRuntime === 'browser') {
-      return this.runBrowserPython(code, stdin, runId);
+    if (publicCompiler) {
+      return this.runPublicCompiler(lang, name, code, stdin, runId);
     }
-
-    // 4. Remote Server Runner (Node backend: Python, C, C++, Java, Go, Rust)
+    // The Node runner is used for local development.
     return this.runRemote(lang, name, code, stdin, projectId, runId);
   }
 
-  runBrowserJS(code, stdin, runId) {
-    const workerScript = `
-      const __id = ${JSON.stringify(runId)};
-      const send = (kind, text) => self.postMessage({ kind, text, id: __id });
-      const stdinLines = ${JSON.stringify(stdin)}.split(/\\r?\\n/);
-      self.prompt = () => stdinLines.length ? stdinLines.shift() : null;
-
-      const formatArg = x => {
-        try { return typeof x === 'string' ? x : JSON.stringify(x, null, 2); }
-        catch { return String(x); }
-      };
-
-      for (const method of ['log', 'info', 'warn', 'error', 'debug']) {
-        console[method] = (...args) => {
-          send(method === 'error' ? 'stderr' : 'stdout', args.map(formatArg).join(' '));
-        };
-      }
-
-      self.addEventListener('unhandledrejection', e => {
-        send('stderr', String(e.reason?.stack || e.reason || 'Unhandled Promise rejection'));
-      });
-
-      (async () => {
-        try {
-          await (async () => {
-            ${code}
-          })();
-          send('done', '');
-        } catch (err) {
-          send('error', err?.stack || String(err));
-        }
-      })();
-    `;
-
+  runBrowser(language, code, stdin, runId) {
     try {
-      const blob = new Blob([workerScript], { type: 'text/javascript' });
-      const url = URL.createObjectURL(blob);
-      const worker = new Worker(url);
-      URL.revokeObjectURL(url);
-      this.activeWorker = worker;
-
-      worker.onmessage = e => {
-        const data = e.data;
-        if (!data || data.id !== runId || !this.activeRun) return;
-
-        if (data.kind === 'stdout') {
-          this.capturedStdout += data.text + '\n';
-          this.onOutput?.(data.text + '\n', 'stdout');
-        } else if (data.kind === 'stderr') {
-          this.onOutput?.(data.text + '\n', 'stderr');
-        } else if (data.kind === 'error') {
-          this.finish('error', data.text);
-        } else if (data.kind === 'done') {
-          this.finish('done');
+      this.disposeBrowser = runInBrowser({ language, code, stdin }, ({ kind, text }) => {
+        if (this.activeRun?.id !== runId) return;
+        if (kind === 'stdout') {
+          this.capturedStdout += text + '\n';
+          this.onOutput?.(text + '\n', 'stdout');
+        } else if (kind === 'stderr') {
+          this.onOutput?.(text + '\n', 'stderr');
+        } else if (kind === 'loading') {
+          this.onOutput?.('Initializing Python WebAssembly runtime…\n', 'info');
+        } else {
+          this.finish(kind, text);
         }
-      };
-
-      worker.onerror = err => {
-        if (!this.activeRun || this.activeRun.id !== runId) return;
-        this.finish('error', err.message || 'Script error');
-      };
-    } catch (err) {
-      this.finish('error', 'Could not create worker: ' + err.message);
+      });
+    } catch (error) {
+      this.finish('error', error.message);
     }
   }
 
-  runBrowserPython(code, stdin, runId) {
+  async runPublicCompiler(language, name, code, stdin, runId) {
+    const controller = new AbortController();
+    this.activeController = controller;
     try {
-      const worker = getWarmPyodideWorker();
-      this.activeWorker = worker;
+      const result = await runInCompilerExplorer(language, name, code, stdin, controller.signal);
+      if (this.activeRun?.id !== runId) return;
+      if (result.compileOutput) this.onOutput?.(result.compileOutput, 'stderr');
+      if (result.stdout) {
+        this.capturedStdout += result.stdout;
+        this.onOutput?.(result.stdout, 'stdout');
+      }
+      if (result.stderr) this.onOutput?.(result.stderr, 'stderr');
 
-      const handler = e => {
-        const data = e.data;
-        if (!data || data.id !== runId || !this.activeRun) return;
-
-        if (data.kind === 'loading') {
-          this.onOutput?.('Initializing Python WebAssembly runtime…\n', 'info');
-        } else if (data.kind === 'stdout') {
-          this.capturedStdout += data.text + '\n';
-          this.onOutput?.(data.text + '\n', 'stdout');
-        } else if (data.kind === 'stderr') {
-          this.onOutput?.(data.text + '\n', 'stderr');
-        } else if (data.kind === 'error') {
-          this.finish('error', data.text);
-        } else if (data.kind === 'done') {
-          this.finish('done');
-        }
-      };
-
-      worker.onmessage = handler;
-      worker.onerror = err => {
-        if (!this.activeRun || this.activeRun.id !== runId) return;
-        this.finish('error', err.message || 'Python runtime error');
-      };
-
-      worker.postMessage({ type: 'run', id: runId, code, stdin });
-    } catch (err) {
-      this.finish('error', 'Failed to launch browser Python: ' + err.message);
+      if (result.completed) {
+        this.finish('done');
+      } else {
+        this.finish('error', result.didExecute ? `Process exited with code ${result.exitCode}.` : 'Compilation or execution failed.');
+      }
+    } catch (error) {
+      if (this.activeRun?.id !== runId) return;
+      if (error.name === 'TimeoutError') this.finish('error', 'Compiler Explorer request timed out.');
+      else if (error instanceof TypeError) this.finish('error', 'Could not connect to Compiler Explorer.');
+      else this.finish('error', error.message);
     }
   }
 
   async runRemote(lang, name, code, stdin, projectId, runId) {
-    this.activeController = new AbortController();
+    const controller = new AbortController();
+    this.activeController = controller;
 
     try {
       const response = await fetch(apiUrl('/api/execute'), {
@@ -344,7 +207,7 @@ export class CodeRunner {
           stdin,
           projectId: (projectId && projectId !== 'null' && projectId !== 'undefined') ? projectId : 'default_project'
         }),
-        signal: this.activeController.signal
+        signal: controller.signal
       });
 
       const data = await response.json().catch(() => ({}));

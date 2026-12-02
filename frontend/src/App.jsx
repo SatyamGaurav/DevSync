@@ -5,7 +5,6 @@ import { ThemeProvider } from './context/ThemeContext';
 import { LandingView } from './views/LandingView';
 import { DashboardView } from './views/DashboardView';
 import { WorkspaceView } from './views/WorkspaceView';
-import { prewarmPyodide } from './runner/codeRunner';
 
 export function App() {
   const [currentView, setCurrentView] = useState('landing'); // 'landing' | 'dashboard' | 'workspace'
@@ -30,11 +29,6 @@ export function App() {
   useEffect(() => {
     resolveRouteFromUrl();
     window.addEventListener('popstate', resolveRouteFromUrl);
-
-    // Warm Pyodide in background
-    setTimeout(() => {
-      prewarmPyodide();
-    }, 1500);
 
     return () => {
       window.removeEventListener('popstate', resolveRouteFromUrl);

@@ -54,6 +54,11 @@ export function CodeEditor({
   const cmRef = useRef(null);
   const isUpdatingRef = useRef(false);
   const markersRef = useRef(new Map()); // userId -> { bookmark, selectionMark, el }
+  const callbacksRef = useRef({});
+
+  useEffect(() => {
+    callbacksRef.current = { filename, onChange, onSave, onRun, onMetaChange, onCursorActivity };
+  }, [filename, onChange, onSave, onRun, onMetaChange, onCursorActivity]);
 
   // Initialize CodeMirror
   useEffect(() => {
@@ -73,10 +78,10 @@ export function CodeEditor({
       styleActiveLine: true,
       viewportMargin: 20,
       extraKeys: {
-        'Ctrl-S': () => onSave?.(),
-        'Cmd-S': () => onSave?.(),
-        'Ctrl-Enter': () => onRun?.(),
-        'Cmd-Enter': () => onRun?.()
+        'Ctrl-S': () => callbacksRef.current.onSave?.(),
+        'Cmd-S': () => callbacksRef.current.onSave?.(),
+        'Ctrl-Enter': () => callbacksRef.current.onRun?.(),
+        'Cmd-Enter': () => callbacksRef.current.onRun?.()
       }
     });
 
@@ -85,7 +90,7 @@ export function CodeEditor({
 
     // Attach autocomplete
     if (window.RotSacAutocomplete) {
-      window.RotSacAutocomplete.attach(cm, () => filename || '');
+      window.RotSacAutocomplete.attach(cm, () => callbacksRef.current.filename || '');
     }
 
     // Cursor Activity Listener (tracks position & selection)
@@ -96,16 +101,16 @@ export function CodeEditor({
         from: cm.getCursor('from'),
         to: cm.getCursor('to')
       } : null;
-      onCursorActivity?.({ cursor, selection });
+      callbacksRef.current.onCursorActivity?.({ cursor, selection });
     });
 
     cm.on('change', (instance, changeObj) => {
       if (isUpdatingRef.current) return;
       const text = cm.getValue();
-      onChange?.(text, changeObj);
+      callbacksRef.current.onChange?.(text, changeObj);
 
       const lines = Math.max(1, text.split('\n').length);
-      onMetaChange?.({
+      callbacksRef.current.onMetaChange?.({
         lines,
         characters: text.length
       });

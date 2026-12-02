@@ -4,6 +4,7 @@ import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { CodeEditor } from '../components/CodeEditor';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
+import { usesPublicCompiler } from '../runner/compilerExplorer';
 import { CollabPresenceManager } from '../services/collabPresence';
 import {
   db,
@@ -404,6 +405,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
     return nodes.find(n => n.id === selectedId) || null;
   }, [nodes, selectedId]);
 
+  useEffect(() => {
+    if (!isFirebaseConfigured || !activeNode || isDirty || isSaving) return;
+    if (activeNode.revision <= loadedRevision) return;
+    setEditorContent(activeNode.content);
+    setLoadedContent(activeNode.content);
+    setLoadedRevision(activeNode.revision);
+  }, [activeNode, isDirty, isSaving, loadedRevision]);
+
   // Select first file if none selected
   useEffect(() => {
     if (!selectedId && nodes.length > 0) {
@@ -596,8 +605,13 @@ export function WorkspaceView({ projectId, onNavigate }) {
     }
 
     setRunPanelOpen(true);
-    setRunOutputs([]);
     const lang = detectLanguage(activeNode.name);
+    const usesExternalCompiler = usesPublicCompiler(lang);
+    const allowExternalRun = usesExternalCompiler && window.confirm(
+      'Run with Compiler Explorer? This sends the current file contents and standard input to godbolt.org.'
+    );
+    if (usesExternalCompiler && !allowExternalRun) return;
+    setRunOutputs([]);
 
     if (lang === 'html' || lang === 'css') {
       // Live HTML/CSS preview
@@ -614,7 +628,8 @@ export function WorkspaceView({ projectId, onNavigate }) {
       code: editorContent,
       stdin: stdinValue,
       projectId,
-      pythonRuntime
+      pythonRuntime,
+      allowExternalRun
     });
   }, [activeNode, editorContent, stdinValue, projectId, pythonRuntime, toast]);
 
@@ -656,18 +671,17 @@ export function WorkspaceView({ projectId, onNavigate }) {
         const isFolder = fileModalMode === 'folder';
         const newId = 'node_' + Math.random().toString(36).slice(2, 10);
         const newNode = {
-          id: newId,
           name,
           parentId: fileModalParent,
           type: isFolder ? 'folder' : 'file',
           content: '',
-          language: isFolder ? '' : (project?.language || 'other'),
+          language: isFolder ? '' : (detectLanguage(name) || project?.language || 'other'),
           revision: 0,
           trashed: false
         };
 
         if (isFirebaseConfigured && db) {
-          const nodeDoc = doc(filesRef(projectId));
+          const nodeDoc = nodeRef(projectId, newId);
           const batch = writeBatch(db);
           const now = serverTimestamp();
           batch.set(nodeDoc, {
@@ -688,7 +702,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
           }
           await batch.commit();
         } else {
-          const updated = [...nodes, newNode];
+          const updated = [...nodes, { id: newId, ...newNode }];
           localStorage.setItem(`rotsac-nodes-${projectId}`, JSON.stringify(updated));
           setNodes(updated);
           syncProjectFiles(projectId, project, updated).catch(() => {});
@@ -1541,7 +1555,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   {/* Terminal Content: Drawer + Screen */}
                   <div className="terminal-content-grid">
                     <div className="terminal-drawer">
-                      {detectLanguage(activeNode?.name) === 'python' && (
+                      {!import.meta.env.PROD && detectLanguage(activeNode?.name) === 'python' && (
                         <div className="terminal-drawer-field">
                           <label className="terminal-drawer-label" htmlFor="py-runtime">
                             PYTHON RUNTIME

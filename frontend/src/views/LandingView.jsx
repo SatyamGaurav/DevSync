@@ -230,7 +230,7 @@ export function LandingView({ onNavigate }) {
                   </div>
                   <div className="editor-terminal">
                     <div className="editor-terminal-head">⌄ &nbsp; PROJECT NOTES <span>✳ &nbsp; ···</span></div>
-                    <p><span>✳</span> Instant execution: JavaScript in Web Worker (&lt;3ms), Python warm Pyodide, C++/C/Go/Rust fast native runner.</p>
+                    <p><span>✳</span> Run JavaScript, Python, C, C++, Java, Go, and Rust from the editor.</p>
                     <p className="terminal-success">✓ Workspace ready to create.</p>
                   </div>
                 </div>
@@ -252,8 +252,8 @@ export function LandingView({ onNavigate }) {
           <div className="feature-grid">
             <div className="feature-card">
               <span className="feature-icon">⚡</span>
-              <h3>Instant Code Execution</h3>
-              <p>In-browser Web Worker execution for JavaScript (&lt;3ms), warm cached Pyodide for Python, and local high-speed native compilers for C++, C, Java, Go and Rust.</p>
+              <h3>Code Execution</h3>
+              <p>JavaScript and Python run in your browser. C, C++, Java, Go, and Rust can run through Compiler Explorer after you confirm the submission.</p>
             </div>
 
             <div className="feature-card">
@@ -282,8 +282,8 @@ export function LandingView({ onNavigate }) {
 
             <div className="feature-card">
               <span className="feature-icon">🔒</span>
-              <h3>Hardened Sandboxing</h3>
-              <p>Secure execution environment with memory caps, CPU throttles, strict timeouts, and clean ephemeral directory cleanup.</p>
+              <h3>Isolated Browser Execution</h3>
+              <p>JavaScript and Python use a fresh browser sandbox for each run, with execution time and output limits.</p>
             </div>
           </div>
         </section>
