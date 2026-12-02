@@ -230,6 +230,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Runner Reference
   const terminalRef = useRef(null);
+  const stdinRef = useRef(null);
+  const expectedRef = useRef(expectedOutput);
+  const unsavedFiles = useRef(new Map());
+  useEffect(() => { expectedRef.current = expectedOutput; }, [expectedOutput]);
   const codeRunnerRef = useRef(null);
 
   const canEdit = myRole === 'author' || myRole === 'editor';
@@ -247,13 +251,13 @@ export function WorkspaceView({ projectId, onNavigate }) {
       onStatusChange: (statusText, running) => {
         setRunStatus(statusText);
       },
-      getExpectedOutput: () => expectedOutput
+      getExpectedOutput: () => expectedRef.current
     });
 
     return () => {
       codeRunnerRef.current?.stop(true);
     };
-  }, [expectedOutput]);
+  }, [projectId]);
 
   // Load Project & Files
   useEffect(() => {
@@ -442,15 +446,13 @@ export function WorkspaceView({ projectId, onNavigate }) {
       return;
     }
 
-    if (isDirty && !window.confirm('Discard unsaved changes in current file?')) {
-      return;
-    }
-
+    if (isSaving || node.id === selectedId) return;
+    const draft = unsavedFiles.current.get(node.id);
     setSelectedId(node.id);
-    setEditorContent(node.content || '');
-    setLoadedContent(node.content || '');
-    setLoadedRevision(node.revision || 0);
-    setIsDirty(false);
+    setEditorContent(draft?.content ?? node.content ?? '');
+    setLoadedContent(draft?.baseContent ?? node.content ?? '');
+    setLoadedRevision(draft?.baseRevision ?? node.revision ?? 0);
+    setIsDirty(Boolean(draft));
   };
 
   // Revisions history
@@ -490,10 +492,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
   }, [activeNode, projectId]);
 
   useEffect(() => {
-    if (activeTab === 'history') {
+    if (rightPaneOpen && activeTab === 'history') {
       loadRevisions();
     }
-  }, [activeTab, loadRevisions]);
+  }, [rightPaneOpen, activeTab, loadRevisions]);
 
   // Save Revision
   const handleSave = async (restoreContent) => {
@@ -550,13 +552,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
           return nextRevision;
         });
 
+        unsavedFiles.current.delete(activeNode.id);
         setLoadedRevision(newRev);
         setLoadedContent(contentToSave);
         setEditorContent(contentToSave);
         setIsDirty(false);
         setSaveMessage('');
         toast(`Revision r${newRev} saved.`, 'success');
-        loadRevisions();
+        if (rightPaneOpen && activeTab === 'history') loadRevisions();
       } else {
         // Local save
         const nextRev = loadedRevision + 1;
@@ -582,6 +585,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
         localStorage.setItem(`rotsac-revs-${projectId}-${activeNode.id}`, JSON.stringify([revItem, ...prevRevs]));
         setRevisions([revItem, ...prevRevs]);
 
+        unsavedFiles.current.delete(activeNode.id);
         setLoadedRevision(nextRev);
         setLoadedContent(contentToSave);
         setEditorContent(contentToSave);
@@ -635,8 +639,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
       return;
     }
 
+    const renaming = fileModalMode === 'rename' && editingNode;
+    const parentId = renaming ? editingNode.parentId : fileModalParent;
     const siblings = nodes.filter(
-      n => n.parentId === fileModalParent && !n.trashed && n.id !== editingNode?.id
+      n => n.parentId === parentId && !n.trashed && (!renaming || n.id !== editingNode.id)
     );
     if (siblings.some(n => n.name.toLowerCase() === name.toLowerCase())) {
       toast('Another file or folder already has this name.', 'error');
@@ -649,12 +655,13 @@ export function WorkspaceView({ projectId, onNavigate }) {
           const batch = writeBatch(db);
           batch.update(nodeRef(projectId, editingNode.id), {
             name,
+            language: editingNode.type === 'folder' ? '' : (detectLanguage(name) || 'other'),
             updatedAt: serverTimestamp(),
             updatedBy: user.uid
           });
           await batch.commit();
         } else {
-          const updated = nodes.map(n => n.id === editingNode.id ? { ...n, name } : n);
+          const updated = nodes.map(n => n.id === editingNode.id ? { ...n, name, language: n.type === 'folder' ? '' : (detectLanguage(name) || 'other') } : n);
           localStorage.setItem(`rotsac-nodes-${projectId}`, JSON.stringify(updated));
           setNodes(updated);
           syncProjectFiles(projectId, project, updated).catch(() => {});
@@ -668,7 +675,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
           parentId: fileModalParent,
           type: isFolder ? 'folder' : 'file',
           content: '',
-          language: isFolder ? '' : (detectLanguage(name) || project?.language || 'other'),
+          language: isFolder ? '' : (detectLanguage(name) || 'other'),
           revision: 0,
           trashed: false
         };
@@ -930,10 +937,18 @@ export function WorkspaceView({ projectId, onNavigate }) {
   }, [activeTab, isAuthor, loadTeamMembers, loadMemberInvitationsList]);
 
   // Tree computation
-  const getChildren = useCallback((parentId) => {
-    return nodes
-      .filter(n => n.parentId === parentId && !n.trashed)
-      .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'folder' ? -1 : 1));
+  const childrenByParent = useMemo(() => {
+    const groups = new Map();
+    for (const node of nodes) {
+      if (node.trashed) continue;
+      const siblings = groups.get(node.parentId) || [];
+      siblings.push(node);
+      groups.set(node.parentId, siblings);
+    }
+    for (const siblings of groups.values()) {
+      siblings.sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'folder' ? -1 : 1);
+    }
+    return groups;
   }, [nodes]);
 
   const trashedNodes = useMemo(() => nodes.filter(n => n.trashed), [nodes]);
@@ -956,7 +971,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Recursive tree component
   const renderTree = (parentId = 'root', depth = 0) => {
-    const items = getChildren(parentId);
+    const items = childrenByParent.get(parentId) || [];
     if (items.length === 0 && depth === 0) {
       return <div className="tree-stale">No files yet. Create your first file.</div>;
     }
@@ -1175,6 +1190,18 @@ export function WorkspaceView({ projectId, onNavigate }) {
               <button
                 type="button"
                 className="compact-btn"
+                onClick={() => {
+                  setTerminalTab('terminal');
+                  setRunPanelOpen(true);
+                  requestAnimationFrame(() => stdinRef.current?.focus());
+                }}
+                disabled={!activeNode}
+              >
+                Input
+              </button>
+              <button
+                type="button"
+                className="compact-btn"
                 disabled={!canEdit}
                 onClick={() => {
                   setFileModalMode('file');
@@ -1389,8 +1416,11 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     readOnly={!canEdit}
                     onChange={(newVal) => {
                       setEditorContent(newVal);
-                      setIsDirty(newVal !== loadedContent);
-                      collabManagerRef.current?.broadcastEdit({
+                      const dirty = newVal !== loadedContent;
+                      setIsDirty(dirty);
+                      if (dirty) unsavedFiles.current.set(activeNode.id, {content: newVal, baseContent: loadedContent, baseRevision: loadedRevision});
+                      else unsavedFiles.current.delete(activeNode.id);
+                      if (!isFirebaseConfigured) collabManagerRef.current?.broadcastEdit({
                         fileId: activeNode.id,
                         content: newVal
                       });
@@ -1567,12 +1597,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
                       <div className="terminal-drawer-field">
                         <label className="terminal-drawer-label" htmlFor="run-stdin-area">
-                          STDIN <span>(one per line)</span>
+                          Standard input <span>(enter before Run)</span>
                         </label>
                         <textarea
                           id="run-stdin-area"
+                          ref={stdinRef}
+                          spellCheck={false}
                           className="terminal-drawer-input"
-                          placeholder="Input for input(), cin, Scanner…"
+                          placeholder="Paste input, including line breaks"
                           rows={2}
                           value={stdinValue}
                           onChange={e => setStdinValue(e.target.value)}

@@ -14,8 +14,16 @@ const WORDS={
  ...'const let var function async await return if else switch case for while do break continue try catch finally throw new class extends import export default null undefined true false this super typeof instanceof in of delete void yield debugger'.split(' ').map(v=>[v,'JavaScript keyword']),
  ...'push() pop() shift() unshift() map() filter() reduce() find() findIndex() includes() indexOf() forEach() some() every() sort() slice() splice() replace() trim() split() join() toLowerCase() toUpperCase() addEventListener()'.split(' ').map(v=>[v,'JavaScript method'])
  ],
+ c:[
+ ['#include','C preprocessor directive','#include <|>'],
+ ...'printf() scanf() fgets() puts() malloc() free() strlen() strcmp() memcpy()'.split(' ').map(v=>[v,'C standard library']),
+ ...'int char long short void float double static const struct enum typedef return if else for while switch break continue sizeof'.split(' ').map(v=>[v,'C keyword'])
+ ],
  cpp:[
- ...'printf() puts() scanf() perror() pow() push_back() pop_back() size() begin() end() sort() min() max() swap() find() vector<> string map<> unordered_map<> set<> pair<> cout cin endl std::cout std::cin std::endl'.split(' ').map(v=>[v,'C++ function / STL']),
+ ['#include','C++ preprocessor directive','#include <|>'],
+ ['for loop','C++ snippet','for (int i = 0; i < |; ++i) {\n    \n}'],
+ ['class definition','C++ snippet','class | {\npublic:\n    \n};'],
+ ...'printf() puts() scanf() perror() pow() push_back() pop_back() size() begin() end() sort() min() max() swap() find() getline() array<> deque<> queue<> stack<> priority_queue<> vector<> string map<> unordered_map<> set<> pair<> cout cin endl std::cout std::cin std::endl'.split(' ').map(v=>[v,'C++ function / STL']),
  ...'int long long float double bool char void auto const constexpr static inline public private protected class struct return if else for while do switch case break continue template typename namespace using try catch throw new delete true false nullptr'.split(' ').map(v=>[v,'C++ keyword'])
  ],
  java:[
@@ -37,20 +45,33 @@ const WORDS={
  ...'display position color background background-color border border-radius padding margin width height max-width min-width gap flex grid grid-template-columns align-items justify-content font-size font-family font-weight opacity transition transform animation box-shadow overflow z-index cursor :hover :focus :active @media @keyframes'.split(' ').map(v=>[v,'CSS property'])
  ]
 };
-function langForFile(filename){const ext=String(filename||'').split('.').pop().toLowerCase();return ({py:'python',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'javascript',tsx:'javascript',cpp:'cpp',c:'cpp',cc:'cpp',h:'cpp',hpp:'cpp',java:'java',go:'go',rs:'rust',html:'html',htm:'html',css:'css'}[ext]||'javascript')}
-function getCompletions(language,prefix,documentText){
- const p=String(prefix||'').toLowerCase(), seen=new Set();if(!p)return [];
+function langForFile(filename){const ext=String(filename||'').split('.').pop().toLowerCase();return ({py:'python',js:'javascript',jsx:'javascript',mjs:'javascript',cjs:'javascript',ts:'javascript',tsx:'javascript',cpp:'cpp',c:'c',cc:'cpp',cxx:'cpp',h:'cpp',hpp:'cpp',java:'java',go:'go',rs:'rust',html:'html',htm:'html',css:'css'}[ext]||'javascript')}
+const HEADERS = {
+ c: 'assert.h ctype.h errno.h limits.h math.h stdbool.h stddef.h stdint.h stdio.h stdlib.h string.h time.h',
+ cpp: 'algorithm array bitset chrono cmath deque fstream functional iomanip iostream limits list map memory numeric optional queue set sstream stack string tuple unordered_map unordered_set utility vector bits/stdc++.h'
+};
+const SNIPPETS = {
+ python: [['for loop','Python snippet','for item in |:\n    pass']],
+ javascript: [['for loop','JavaScript snippet','for (const item of |) {\n    \n}']],
+ java: [['main method','Java snippet','public static void main(String[] args) {\n    |\n}']],
+ rust: [['main function','Rust snippet','fn main() {\n    |\n}']],
+ c: [['main function','C snippet','int main(void) {\n    |\n    return 0;\n}']],
+ html: [['html document','HTML snippet','<!doctype html>\n<html lang="en">\n  <head><meta charset="utf-8"><title></title></head>\n  <body>|</body>\n</html>']]
+};
+function getCompletions(language,prefix,documentText,context){
+ const p=String(prefix||'').toLowerCase(), seen=new Set();
+ if(context==='header'){
+  return (HEADERS[language] || '').split(' ').filter(header=>header && header.startsWith(p))
+   .slice(0,12).map(header=>[header,'Standard header',header+'|>']);
+ }
+ if(!p)return [];
  const local=(String(documentText||'').match(/\b[A-Za-z_$][A-Za-z0-9_$]{2,}\b/g)||[]).map(w=>[w,'In this file']);
- return [...(WORDS[language]||[]),...local].filter(([word])=>{
-  const key=word.replace(/[()!<\[.].*$/,'').toLowerCase();
-  if(!key.startsWith(p)||key===p&&word===p||seen.has(word))return false;
+ const shortName=word=>word.replace(/[()!<\[].*$/,'').toLowerCase();
+ return [...(WORDS[language]||[]),...(SNIPPETS[language]||[]),...local].filter(([word,,snippet])=>{
+  const key=shortName(word);
+  if(!key.startsWith(p)||(!snippet&&word===prefix)||seen.has(word))return false;
   seen.add(word);return true;
- }).sort((a,b)=>{
-  const clean=v=>v[0].replace(/[()!<\[.].*$/,'').toLowerCase();
-  const ax=clean(a)===p?0:clean(a).length-p.length;
-  const bx=clean(b)===p?0:clean(b).length-p.length;
-  return ax-bx||a[0].localeCompare(b[0]);
- }).slice(0,12);
+ }).sort((a,b)=>shortName(a[0]).length-shortName(b[0]).length||a[0].localeCompare(b[0])).slice(0,12);
 }
 function attach(cm,filename){
  const dropdown=document.createElement('div'); dropdown.className='rotsac-completion-menu';dropdown.setAttribute('role','listbox');dropdown.hidden=true;document.body.appendChild(dropdown);
@@ -58,12 +79,13 @@ function attach(cm,filename){
  function close(){dropdown.hidden=true;suggestions=[];from=null;to=null;}
  function pick(index){
   if(!suggestions[index]||!from||!to)return;
-  const label=suggestions[index][0],text=label;
+  const [label,,snippet]=suggestions[index];
+  const text=snippet ? snippet.replace('|','') : label;
   const start={line:from.line,ch:from.ch},end={line:to.line,ch:to.ch};
   cm.replaceRange(text,start,end,'complete');
-  const cursor={line:start.line,ch:start.ch+text.length};
-  if(text.endsWith('()'))cursor.ch-=1;
-  else if(text.endsWith('<>')||text.endsWith('[]'))cursor.ch-=1;
+  const offset=snippet ? snippet.indexOf('|') : text.length - (/\(\)$|<>$|\[\]$/.test(text)?1:0);
+  const lines=text.slice(0,offset).split('\n');
+  const cursor={line:start.line+lines.length-1,ch:(lines.length===1?start.ch:0)+lines.at(-1).length};
   cm.setCursor(cursor);cm.focus();close();
  }
  function render(){
@@ -82,32 +104,51 @@ function attach(cm,filename){
  function update(force=false){
   if(cm.getOption('readOnly'))return close();
   const cursor=cm.getCursor(),line=cm.getLine(cursor.line),before=line.slice(0,cursor.ch);
-  const match=/([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(before);
-  const prefix=match?.[1]||'';
-  if(!prefix||(!force&&prefix.length<1))return close();
-  // Do not show keyword popups inside comments or quoted string literals.
-  const token=cm.getTokenAt(cursor);if(token.type&&(/string|comment/).test(token.type))return close();
-  suggestions=getCompletions(langForFile(filename()),prefix,cm.getValue());active=0;
+  const language=langForFile(filename());
+  const header=HEADERS[language] && /^\s*#\s*include\s*[<"]([^>"]*)$/.exec(before);
+  const match=header || /((?:#|[A-Za-z_$])[A-Za-z0-9_$.]*(?:::[A-Za-z0-9_$]*)*)$/.exec(before);
+  if(!match)return close();
+  const prefix=match[1];
+  const token=cm.getTokenAt(cursor);
+  if(!header && token.type && /string|comment/.test(token.type))return close();
+  const fromLine=Math.max(0,cursor.line-120), toLine=Math.min(cm.lastLine(),cursor.line+120);
+  const nearby=header?'':cm.getRange({line:fromLine,ch:0},{line:toLine,ch:Infinity}).slice(0,16000);
+  suggestions=getCompletions(language,prefix,nearby,header?'header':null);active=0;
   from={line:cursor.line,ch:cursor.ch-prefix.length};to=cursor;
+  if(header && /^[>"]/.test(line.slice(cursor.ch))) to={line:cursor.line,ch:cursor.ch+1};
+  if(header && before.includes('"')) suggestions=suggestions.map(([word,detail])=>[word,detail,word+'|"']);
   if(!suggestions.length)return close();render();
  }
- cm.on('changes',(_cm,changes)=>{
+ const onChanges=(_cm,changes)=>{
    if(changes.some(c=>c.origin==='complete'||c.origin==='setValue')){close();return;}
    clearTimeout(timer);timer=setTimeout(()=>update(),75);
- });
- cm.on('cursorActivity',()=>{if(!dropdown.hidden){clearTimeout(timer);timer=setTimeout(()=>update(),100)}});
- cm.on('blur',()=>setTimeout(()=>{if(!dropdown.matches(':hover'))close()},150));
- cm.on('scroll',close);
- cm.addKeyMap({
+ };
+ const onCursor=()=>{if(!dropdown.hidden){clearTimeout(timer);timer=setTimeout(()=>update(),100)}};
+ const onBlur=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(!dropdown.matches(':hover'))close()},150);};
+ const keymap={
    'Ctrl-Space':()=>update(true),'Cmd-Space':()=>update(true),
    'Down':()=>{if(dropdown.hidden)return global.CodeMirror.Pass;active=(active+1)%suggestions.length;render();},
    'Up':()=>{if(dropdown.hidden)return global.CodeMirror.Pass;active=(active+suggestions.length-1)%suggestions.length;render();},
    'Enter':()=>{if(dropdown.hidden)return global.CodeMirror.Pass;pick(active);},
    'Tab':()=>{if(dropdown.hidden)return global.CodeMirror.Pass;pick(active);},
    'Esc':()=>{if(dropdown.hidden)return global.CodeMirror.Pass;close();}
- });
+ };
+ cm.on('changes',onChanges);
+ cm.on('cursorActivity',onCursor);
+ cm.on('blur',onBlur);
+ cm.on('scroll',close);
+ cm.addKeyMap(keymap);
  window.addEventListener('resize',close);
- return {close,show:()=>update(true)};
+ return {destroy(){
+  clearTimeout(timer);
+  cm.off('changes',onChanges);
+  cm.off('cursorActivity',onCursor);
+  cm.off('blur',onBlur);
+  cm.off('scroll',close);
+  cm.removeKeyMap(keymap);
+  window.removeEventListener('resize',close);
+  dropdown.remove();
+ }};
 }
 global.RotSacAutocomplete={attach,getCompletions,langForFile};
 })(window);

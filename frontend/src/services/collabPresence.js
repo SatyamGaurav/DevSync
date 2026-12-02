@@ -75,7 +75,7 @@ export class CollabPresenceManager {
     // Heartbeat to keep presence active
     this.heartbeatInterval = setInterval(() => {
       this.cleanStaleUsers();
-      this.broadcastPresence();
+      this.broadcastPresence(true);
     }, 12000);
 
     // Unload handler
@@ -277,7 +277,8 @@ export class CollabPresenceManager {
       this.broadcastPresence();
       this.throttleTimer = setTimeout(() => {
         this.throttleTimer = null;
-      }, 80); // ultra-smooth 12fps broadcast rate
+        if (isFirebaseConfigured) this.broadcastPresence();
+      }, isFirebaseConfigured ? 350 : 80);
     }
   }
 
@@ -307,7 +308,7 @@ export class CollabPresenceManager {
     } catch {}
   }
 
-  broadcastPresence() {
+  broadcastPresence(heartbeat = false) {
     const payload = {
       type: 'presence',
       userId: this.userId,
@@ -320,6 +321,11 @@ export class CollabPresenceManager {
       isTyping: this.isTyping,
       lastActive: Date.now()
     };
+
+    const { lastActive, ...position } = payload;
+    const fingerprint = JSON.stringify(position);
+    if (!heartbeat && this.lastPresence === fingerprint) return;
+    this.lastPresence = fingerprint;
 
     // 1. BroadcastChannel (local tabs/windows)
     try { this.channel?.postMessage(payload); } catch {}

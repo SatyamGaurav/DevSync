@@ -3003,3 +3003,30 @@ body.theme-dark .collab-count-badge {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.85); }
 }
+
+
+@media (max-width: 680px) {
+  .project-page .project-toolbar {
+    min-width: 0;
+    overflow-x: auto;
+    flex: 1;
+  }
+
+  .project-page .project-toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .project-page .app-topbar .topbar-left {
+    flex: 0 0 auto;
+  }
+
+  .project-page .app-topbar .project-crumb,
+  .project-page .app-topbar .collab-count-badge {
+    display: none;
+  }
+
+  .terminal-content-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(70px, 1fr) minmax(75px, 1fr);
+  }
+}
