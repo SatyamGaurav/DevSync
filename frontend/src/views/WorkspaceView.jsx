@@ -4,7 +4,6 @@ import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { CodeEditor } from '../components/CodeEditor';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
-import { usesPublicCompiler } from '../runner/compilerExplorer';
 import { CollabPresenceManager } from '../services/collabPresence';
 import {
   db,
@@ -606,11 +605,6 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
     setRunPanelOpen(true);
     const lang = detectLanguage(activeNode.name);
-    const usesExternalCompiler = usesPublicCompiler(lang);
-    const allowExternalRun = usesExternalCompiler && window.confirm(
-      'Run with Compiler Explorer? This sends the current file contents and standard input to godbolt.org.'
-    );
-    if (usesExternalCompiler && !allowExternalRun) return;
     setRunOutputs([]);
 
     if (lang === 'html' || lang === 'css') {
@@ -628,8 +622,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
       code: editorContent,
       stdin: stdinValue,
       projectId,
-      pythonRuntime,
-      allowExternalRun
+      pythonRuntime
     });
   }, [activeNode, editorContent, stdinValue, projectId, pythonRuntime, toast]);
 

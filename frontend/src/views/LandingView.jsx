@@ -253,7 +253,7 @@ export function LandingView({ onNavigate }) {
             <div className="feature-card">
               <span className="feature-icon">⚡</span>
               <h3>Code Execution</h3>
-              <p>JavaScript and Python run in your browser. C, C++, Java, Go, and Rust can run through Compiler Explorer after you confirm the submission.</p>
+              <p>JavaScript and Python run in your browser. C, C++, Java, Go, and Rust run through Compiler Explorer.</p>
             </div>
 
             <div className="feature-card">

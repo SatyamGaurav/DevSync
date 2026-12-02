@@ -90,7 +90,7 @@ export class CodeRunner {
     this.onStatusChange?.(finalStatus, false);
   }
 
-  async run({ name, code, stdin = '', projectId, pythonRuntime = 'browser', allowExternalRun = false }) {
+  async run({ name, code, stdin = '', projectId, pythonRuntime = 'browser' }) {
     if (this.activeRun) this.stop(true);
 
     const lang = detectLanguage(name);
@@ -107,7 +107,6 @@ export class CodeRunner {
     }
 
     const publicCompiler = usesPublicCompiler(lang);
-    if (publicCompiler && !allowExternalRun) return;
     const browserPython = lang === 'python' && (import.meta.env.PROD || pythonRuntime === 'browser');
 
     const runId = Math.random().toString(36).slice(2);
