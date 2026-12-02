@@ -4,6 +4,7 @@ import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { CodeEditor } from '../components/CodeEditor';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
+import { usesPublicCompiler } from '../runner/compilerExplorer';
 import { CollabPresenceManager } from '../services/collabPresence';
 import {
   db,
@@ -596,8 +597,13 @@ export function WorkspaceView({ projectId, onNavigate }) {
     }
 
     setRunPanelOpen(true);
-    setRunOutputs([]);
     const lang = detectLanguage(activeNode.name);
+    const usesExternalCompiler = usesPublicCompiler(lang);
+    const allowExternalRun = usesExternalCompiler && window.confirm(
+      'Run with Compiler Explorer? This sends the current file contents and standard input to godbolt.org.'
+    );
+    if (usesExternalCompiler && !allowExternalRun) return;
+    setRunOutputs([]);
 
     if (lang === 'html' || lang === 'css') {
       // Live HTML/CSS preview
@@ -614,7 +620,8 @@ export function WorkspaceView({ projectId, onNavigate }) {
       code: editorContent,
       stdin: stdinValue,
       projectId,
-      pythonRuntime
+      pythonRuntime,
+      allowExternalRun
     });
   }, [activeNode, editorContent, stdinValue, projectId, pythonRuntime, toast]);
 
@@ -1541,7 +1548,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   {/* Terminal Content: Drawer + Screen */}
                   <div className="terminal-content-grid">
                     <div className="terminal-drawer">
-                      {detectLanguage(activeNode?.name) === 'python' && (
+                      {!import.meta.env.PROD && detectLanguage(activeNode?.name) === 'python' && (
                         <div className="terminal-drawer-field">
                           <label className="terminal-drawer-label" htmlFor="py-runtime">
                             PYTHON RUNTIME
