@@ -83,5 +83,13 @@ Import the same Git repository. Root `netlify.toml` specifies base `frontend`, b
 - Cloud collaboration uses saved-file synchronization and presence; not a CRDT or true concurrent keystroke editing. No security audit or live cloud integration test is implied by restructuring.
 - Package lockfiles were regenerated offline from the supplied lockfile. The packaging environment uses Node 22, not the required Node 24.12+; full npm installation/build and live Firebase testing require your machine.
 
+## Owner approval
+
+Publish the matching Firestore rules before rolling out the review UI. Existing projects retain their permissions until their owner turns on review in the workspace. Activation is one-way, so an old client or a collaborator cannot turn reviews off and write directly to approved files. Owners can still edit files directly and restore a previous version through History. Editors in a protected project can save private drafts and submit changes to existing files. Owners manage the approved file tree.
+
+The review screen lists pending contributions in the workspace and compares code and real execution results using the same input. Times are end-to-end measurements. Memory is unavailable from the current runner. Approval writes the new file revision, immutable history and review decision in one Firestore transaction. Rules reject a stale proposal.
+
+Local rule tests require Firebase CLI, the Firestore emulator, and the Firebase SDK plus `@firebase/rules-unit-testing`. Use project ID `demo-rotsac` and point `ROTSAC_RULES` to `firebase/firestore.rules` when running `firebase/tests/review-rules.mjs`. The development app connects to local emulators for the same demo project (Auth on 9099 and Firestore on 8086).
+
 ## Architecture document
 See `docs/RotSac_MVC_Architecture.pdf` for topology, module inventory, REST API, Firestore schema, workflows, deployment and verification.

@@ -3,6 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { CodeEditor } from '../components/CodeEditor';
+import { ContributionReview } from '../components/ContributionReview';
+import {loadDraft, saveDraft, submitReview} from '../services/reviews';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
 import { CollabPresenceManager } from '../services/collabPresence';
 import {
@@ -236,8 +238,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
   useEffect(() => { expectedRef.current = expectedOutput; }, [expectedOutput]);
   const codeRunnerRef = useRef(null);
 
-  const canEdit = myRole === 'author' || myRole === 'editor';
-  const isAuthor = myRole === 'author';
+  const isAuthor = isFirebaseConfigured ? Boolean(user && project?.ownerId === user.uid) : myRole === 'author';
+  const canEdit = isAuthor || myRole === 'editor';
+  const isDraftEditor = Boolean(isFirebaseConfigured && project?.reviewRequired && myRole === 'editor');
+  const canEditMain = canEdit && !isDraftEditor;
 
   // Initialize CodeRunner
   useEffect(() => {
@@ -431,6 +435,30 @@ export function WorkspaceView({ projectId, onNavigate }) {
     }
   }, [nodes, selectedId]);
 
+  useEffect(() => {
+    if (!isDraftEditor || !selectedId || !user?.uid) return;
+    let active = true;
+    loadDraft(projectId, user.uid, selectedId).then(draft => {
+      if (!active || !draft || unsavedFiles.current.has(selectedId)) return;
+      unsavedFiles.current.set(selectedId, draft);
+      setEditorContent(draft.content);
+      setLoadedContent(draft.baseContent);
+      setLoadedRevision(draft.baseRevision);
+      setIsDirty(draft.content !== draft.baseContent);
+    }).catch(error => { if (active) toast(error.message, 'error'); });
+    return () => { active = false; };
+  }, [isDraftEditor, selectedId, projectId, user?.uid, toast]);
+
+  // Save private draft changes after a pause. Pending Firestore writes sync on reconnect.
+  useEffect(() => {
+    if (!isDraftEditor || !selectedId || !isDirty || !user?.uid || editorContent.length > 150000) return;
+    const timer = setTimeout(() => {
+      saveDraft(projectId, user.uid, selectedId, editorContent, loadedRevision, loadedContent)
+        .catch(error => toast(error.message, 'error'));
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [isDraftEditor, selectedId, isDirty, user?.uid, projectId, editorContent, loadedRevision, loadedContent, toast]);
+
   // File selection
   const handleSelectNode = (node) => {
     if (!node) return;
@@ -504,6 +532,16 @@ export function WorkspaceView({ projectId, onNavigate }) {
     const contentToSave = restoreContent !== undefined ? restoreContent : editorContent;
     if (contentToSave.length > 150000) {
       toast('File exceeds 150,000 character limit.', 'error');
+      return;
+    }
+
+    if (isDraftEditor) {
+      try {
+        await saveDraft(projectId, user.uid, activeNode.id, contentToSave, loadedRevision, loadedContent);
+        toast('Private draft saved.', 'success');
+      } catch (error) {
+        toast(error.message, 'error');
+      }
       return;
     }
 
@@ -633,6 +671,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
   // Create or Rename File/Folder
   const handleFileSubmit = async (e) => {
     e.preventDefault();
+    if (!canEditMain) return;
     const name = fileModalName.trim();
     if (!safeFilename(name)) {
       toast('Use 1–80 characters without slashes or illegal characters.', 'error');
@@ -729,7 +768,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Move to trash or restore
   const handleTrashToggle = async (node, trashed) => {
-    if (!node || !canEdit) return;
+    if (!node || !canEditMain) return;
 
     if (trashed && !window.confirm(`Move "${node.name}" to trash? Revision history is preserved.`)) {
       return;
@@ -1187,6 +1226,38 @@ export function WorkspaceView({ projectId, onNavigate }) {
             </div>
 
             <div className="project-toolbar">
+              {isFirebaseConfigured && project && (isAuthor || isDraftEditor) && (
+                <ContributionReview projectId={projectId} uid={user?.uid} owner={isAuthor} enabled={project.reviewRequired === true} />
+              )}
+              {isDraftEditor && activeNode?.type === 'file' && activeNode.revision !== loadedRevision && (
+                <button type="button" className="compact-btn" disabled={isSaving} onClick={async () => {
+                  setIsSaving(true);
+                  try {
+                    await saveDraft(projectId, user.uid, activeNode.id, editorContent, activeNode.revision, activeNode.content);
+                    unsavedFiles.current.set(activeNode.id, {content: editorContent, baseRevision: activeNode.revision, baseContent: activeNode.content});
+                    setLoadedRevision(activeNode.revision);
+                    setLoadedContent(activeNode.content);
+                    setIsDirty(editorContent !== activeNode.content);
+                  } catch (error) {
+                    toast(error.message, 'error');
+                  } finally {
+                    setIsSaving(false);
+                  }
+                }}>Use latest revision as draft base</button>
+              )}
+              {isDraftEditor && activeNode?.type === 'file' && (
+                <button type="button" className="compact-btn" disabled={!isDirty || isSaving || loadedRevision !== activeNode.revision} onClick={async () => {
+                  setIsSaving(true);
+                  try {
+                    await submitReview(projectId, user.uid, activeNode.id, editorContent, loadedRevision, loadedContent);
+                    toast('Contribution submitted for owner review.', 'success');
+                  } catch (error) {
+                    toast(error.message, 'error');
+                  } finally {
+                    setIsSaving(false);
+                  }
+                }}>Submit draft</button>
+              )}
               <button
                 type="button"
                 className="compact-btn"
@@ -1202,7 +1273,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
               <button
                 type="button"
                 className="compact-btn"
-                disabled={!canEdit}
+                disabled={!canEditMain}
                 onClick={() => {
                   setFileModalMode('file');
                   setFileModalName('');
@@ -1238,7 +1309,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 disabled={!canEdit || isSaving || !activeNode}
                 title="Save file and create a revision snapshot (Ctrl/Cmd + S)"
               >
-                ◇ Save {isDirty && '●'}
+                ◇ {isDraftEditor ? 'Save draft' : 'Save'} {isDirty && '●'}
               </button>
               <button
                 type="button"
@@ -1269,7 +1340,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   <button
                     type="button"
                     title="New folder"
-                    disabled={!canEdit}
+                    disabled={!canEditMain}
                     onClick={() => {
                       setFileModalMode('folder');
                       setFileModalName('');
@@ -1282,7 +1353,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   <button
                     type="button"
                     title="New file"
-                    disabled={!canEdit}
+                    disabled={!canEditMain}
                     onClick={() => {
                       setFileModalMode('file');
                       setFileModalName('');
@@ -1324,7 +1395,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   <button
                     type="button"
                     className="compact-btn"
-                    disabled={!canEdit || !focusedId}
+                    disabled={!canEditMain || !focusedId}
                     onClick={() => {
                       const nodeToRename = nodes.find(n => n.id === focusedId);
                       if (!nodeToRename) return;
@@ -1339,7 +1410,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   <button
                     type="button"
                     className="compact-btn danger-btn"
-                    disabled={!canEdit || !focusedId}
+                    disabled={!canEditMain || !focusedId}
                     onClick={() => {
                       const nodeToTrash = nodes.find(n => n.id === focusedId);
                       if (nodeToTrash) handleTrashToggle(nodeToTrash, true);

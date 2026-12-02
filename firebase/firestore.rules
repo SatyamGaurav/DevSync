@@ -24,6 +24,37 @@ service cloud.firestore {
         (exists(memberDoc(pid, request.auth.uid)) &&
           get(memberDoc(pid, request.auth.uid)).data.role == 'editor'));
     }
+    function reviewsEnabled(pid) {
+      return get(projectDoc(pid)).data.get('reviewRequired', false);
+    }
+    function mayEditMain(pid) {
+      return projectOwner(pid) || (!reviewsEnabled(pid) && writer(pid));
+    }
+    function mayCreateMain(pid) {
+      return getAfter(projectDoc(pid)).data.ownerId == request.auth.uid
+        || (!reviewsEnabled(pid) && canCreateContent(pid));
+    }
+    function filePath(pid, fid) {
+      return /databases/$(database)/documents/projects/$(pid)/nodes/$(fid);
+    }
+    function validMerge(pid, rid, d) {
+      let current = get(filePath(pid, d.fileId)).data;
+      let updated = getAfter(filePath(pid, d.fileId)).data;
+      let versionId = 'review_' + rid;
+      let version = getAfter(/databases/$(database)/documents/projects/$(pid)/nodes/$(d.fileId)/versions/$(versionId)).data;
+      return current.type == 'file' && !current.trashed && !updated.trashed
+        && current.name == d.filename && updated.name == d.filename
+        && current.revision == d.baseRevision && current.content == d.before
+        && updated.revision == d.baseRevision + 1 && updated.content == d.after
+        && version.revision == updated.revision && version.content == updated.content
+        && version.createdAt == request.time && version.createdBy == request.auth.uid;
+    }
+    function validProposal(pid, d) {
+      let file = get(filePath(pid, d.fileId)).data;
+      return file.type == 'file' && file.trashed == false
+        && d.filename == file.name && d.baseRevision == file.revision
+        && d.before == file.content && d.after != file.content;
+    }
     function allowedRole(role) { return role in ['viewer','editor']; }
     function nodeFields(d) {
       return d.keys().hasOnly(['name','parentId','type','language','content','revision',
@@ -92,6 +123,9 @@ service cloud.firestore {
          request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 90 &&
          request.resource.data.description is string && request.resource.data.description.size() <= 500
        ) || (
+         projectOwner(pid) && request.resource.data.reviewRequired == true
+         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewRequired'])
+       ) || (
          writer(pid) &&
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt']) &&
          request.resource.data.updatedAt == request.time
@@ -141,14 +175,40 @@ service cloud.firestore {
         allow get, list: if hasProject(pid);
         allow create, update, delete: if hasProject(pid) && request.auth.uid == uid;
       }
+      match /drafts/{uid}/files/{fid} {
+        allow get: if isSelf(uid) && hasProject(pid);
+        allow create, update: if isSelf(uid) && reviewsEnabled(pid) && writer(pid)
+          && request.resource.data.keys().hasOnly(['content','baseRevision','baseContent','updatedAt'])
+          && request.resource.data.content is string && request.resource.data.content.size() <= 150000
+          && request.resource.data.baseContent is string && request.resource.data.baseContent.size() <= 150000
+          && request.resource.data.baseRevision is int && request.resource.data.baseRevision >= 0
+          && request.resource.data.updatedAt == request.time;
+      }
+      match /reviews/{rid} {
+        allow get, list: if projectOwner(pid) || (hasProject(pid) && resource.data.contributorId == request.auth.uid);
+        allow create: if loggedIn() && reviewsEnabled(pid) && writer(pid) && !projectOwner(pid)
+          && request.resource.data.keys().hasOnly(['fileId','filename','contributorId','baseRevision','before','after','status','createdAt'])
+          && request.resource.data.contributorId == request.auth.uid
+          && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
+          && request.resource.data.fileId is string && request.resource.data.fileId.matches('^[A-Za-z0-9_-]{1,120}$')
+          && request.resource.data.after is string && request.resource.data.after.size() <= 150000
+          && validProposal(pid, request.resource.data);
+        allow update: if projectOwner(pid) && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','comment','reviewerId','reviewedAt'])
+          && request.resource.data.status in ['approved','rejected','changes_requested']
+          && request.resource.data.reviewerId == request.auth.uid && request.resource.data.reviewedAt == request.time
+          && request.resource.data.comment is string && request.resource.data.comment.size() <= 1000
+          && (request.resource.data.status == 'approved' || request.resource.data.comment.size() > 0)
+          && (request.resource.data.status != 'approved' || validMerge(pid, rid, resource.data));
+      }
       match /nodes/{nid} {
         allow get, list: if hasProject(pid);
-        allow create: if canCreateContent(pid) && nodeFields(request.resource.data)
+        allow create: if loggedIn() && mayCreateMain(pid) && nodeFields(request.resource.data)
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.updatedBy == request.auth.uid
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time && request.resource.data.revision == 0;
-        allow update: if writer(pid) && nodeFields(request.resource.data)
+        allow update: if mayEditMain(pid) && nodeFields(request.resource.data)
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.type == resource.data.type
@@ -158,7 +218,7 @@ service cloud.firestore {
         allow delete: if false; // Soft-delete preserves file history.
         match /versions/{vid} {
           allow get, list: if hasProject(pid);
-          allow create: if canCreateContent(pid)
+          allow create: if loggedIn() && mayCreateMain(pid)
             && request.resource.data.keys().hasOnly(['content','message','revision','createdAt','createdBy'])
             && request.resource.data.content is string && request.resource.data.content.size() <= 150000
             && request.resource.data.message is string && request.resource.data.message.size() <= 200
