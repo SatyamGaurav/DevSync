@@ -405,6 +405,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
     return nodes.find(n => n.id === selectedId) || null;
   }, [nodes, selectedId]);
 
+  useEffect(() => {
+    if (!isFirebaseConfigured || !activeNode || isDirty || isSaving) return;
+    if (activeNode.revision <= loadedRevision) return;
+    setEditorContent(activeNode.content);
+    setLoadedContent(activeNode.content);
+    setLoadedRevision(activeNode.revision);
+  }, [activeNode, isDirty, isSaving, loadedRevision]);
+
   // Select first file if none selected
   useEffect(() => {
     if (!selectedId && nodes.length > 0) {
