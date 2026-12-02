@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LandingView } from './views/LandingView';
-import { DashboardView } from './views/DashboardView';
-import { WorkspaceView } from './views/WorkspaceView';
+import { loadEditorAssets } from './services/editorAssets';
+
+const DashboardView = lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
+const WorkspaceView = lazy(() => Promise.all([import('./views/WorkspaceView'), loadEditorAssets()])
+  .then(([module]) => ({ default: module.WorkspaceView })));
 
 export function App() {
   const [currentView, setCurrentView] = useState('landing'); // 'landing' | 'dashboard' | 'workspace'
@@ -35,14 +38,14 @@ export function App() {
     };
   }, [resolveRouteFromUrl]);
 
-  const handleNavigate = (view) => {
+  const handleNavigate = useCallback((view) => {
     setCurrentView(view);
     if (view === 'landing') {
       window.history.pushState({}, '', '/');
     } else if (view === 'dashboard') {
       window.history.pushState({}, '', '/dashboard.html');
     }
-  };
+  }, []);
 
   const handleOpenProject = (id) => {
     setActiveProjectId(id);
@@ -57,6 +60,7 @@ export function App() {
           {currentView === 'landing' && (
             <LandingView onNavigate={handleNavigate} />
           )}
+          <Suspense fallback={<p role="status">Loading workspace…</p>}>
           {currentView === 'dashboard' && (
             <DashboardView
               onNavigate={handleNavigate}
@@ -69,6 +73,7 @@ export function App() {
               onNavigate={handleNavigate}
             />
           )}
+          </Suspense>
         </ToastProvider>
       </AuthProvider>
     </ThemeProvider>

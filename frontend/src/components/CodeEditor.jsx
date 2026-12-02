@@ -89,9 +89,7 @@ export function CodeEditor({
     cm.setSize('100%', '100%');
 
     // Attach autocomplete
-    if (window.RotSacAutocomplete) {
-      window.RotSacAutocomplete.attach(cm, () => callbacksRef.current.filename || '');
-    }
+    const autocomplete = window.RotSacAutocomplete?.attach(cm, () => callbacksRef.current.filename || '');
 
     // Cursor Activity Listener (tracks position & selection)
     cm.on('cursorActivity', () => {
@@ -117,6 +115,7 @@ export function CodeEditor({
     });
 
     return () => {
+      autocomplete?.destroy();
       // Clear markers before destroying
       for (const marker of markersRef.current.values()) {
         try { marker.bookmark?.clear(); } catch {}

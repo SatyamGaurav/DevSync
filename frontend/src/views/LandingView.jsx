@@ -4,7 +4,7 @@ import { Typewriter } from '../components/Typewriter';
 import { AuthModal } from '../components/AuthModal';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { DEVELOPERS } from './DashboardView';
+import { DEVELOPERS } from '../services/developers';
 
 export function LandingView({ onNavigate }) {
   const { user } = useAuth();
