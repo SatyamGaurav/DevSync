@@ -1189,7 +1189,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                     <span className="activity-bullet">✓</span>
                     <div>
                       <strong>RotSac React Workspace Ready</strong>
-                      <small>Instant Web Worker JS + Warm Pyodide + Fast Native Runner</small>
+                      <small>Seven languages available in the workspace editor</small>
                     </div>
                     <time>just now</time>
                   </div>
@@ -1471,6 +1471,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                 )}
                 {wizardStep < 3 ? (
                   <button
+                    key="continue"
                     type="button"
                     className="dark-btn"
                     onClick={() => {
@@ -1485,6 +1486,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                   </button>
                 ) : (
                   <button
+                    key="create"
                     type="submit"
                     className="dark-btn"
                     disabled={creating}
