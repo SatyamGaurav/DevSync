@@ -1,7 +1,9 @@
 // API client for RotSac Express Backend
 import { auth } from './firebase';
 
-export const apiUrl = path => `${(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')}${path}`;
+const backendOrigin = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export const apiUrl = path => `${backendOrigin}${path}`;
 
 export async function apiFetch(path, { method = 'GET', body, timeout = 25000 } = {}) {
   const user = auth?.currentUser;
