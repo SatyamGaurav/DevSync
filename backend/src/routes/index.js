@@ -13,6 +13,7 @@ router.use(require('./invitationRoutes'));
 router.use(require('./projectRoutes'));
 router.use(require('./reviewRoutes'));
 router.use(require('./executionRoutes'));
+router.use(require('./gitRoutes'));
 router.use(require('./collaborationRoutes'));
 
 module.exports = router;

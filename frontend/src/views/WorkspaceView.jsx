@@ -11,6 +11,7 @@ import { ReviewNotifications } from '../components/ReviewNotifications';
 import { ContributionReview } from '../components/ContributionReview';
 import {loadDraft, saveDraft, submitReview} from '../services/reviews';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
+import { GitPanel } from '../components/GitPanel';
 import { CollabPresenceManager } from '../services/collabPresence';
 import {
   db,
@@ -51,7 +52,12 @@ import {
   syncProjectFiles,
   fetchProjectSync,
   renameRemoteProject,
-  deleteRemoteProject
+  deleteRemoteProject,
+  gitStatus,
+  startTerminalSession,
+  streamExecuteSession,
+  sendSessionStdin,
+  stopExecuteSession
 } from '../services/api';
 
 const LOCAL_PROJECTS_KEY = 'rotsac-local-projects';
@@ -92,13 +98,27 @@ export function WorkspaceView({ projectId, onNavigate }) {
   // Terminal / Run Panel State
   const [runPanelOpen, setRunPanelOpen] = useState(false);
   const [runStatus, setRunStatus] = useState('READY');
+  const [isRunning, setIsRunning] = useState(false);
   const [runOutputs, setRunOutputs] = useState([]);
   const [stdinValue, setStdinValue] = useState('');
   const [expectedOutput, setExpectedOutput] = useState('');
-  const [pythonRuntime, setPythonRuntime] = useState('browser'); // 'browser' | 'node'
+  const [pythonRuntime, setPythonRuntime] = useState(() => (!import.meta.env.PROD ? 'node' : 'browser')); // 'node' | 'browser'
+  const [jsRuntime, setJsRuntime] = useState(() => (!import.meta.env.PROD ? 'node' : 'browser')); // 'node' | 'browser'
   const [htmlPreviewDoc, setHtmlPreviewDoc] = useState('');
   const [terminalExpanded, setTerminalExpanded] = useState(false);
   const [terminalTab, setTerminalTab] = useState('terminal');
+  const [terminalInput, setTerminalInput] = useState('');
+  const [terminalHistory, setTerminalHistory] = useState([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const [terminalCwd, setTerminalCwd] = useState('');
+  const [terminalCmdRunning, setTerminalCmdRunning] = useState(false);
+  const [problemsList, setProblemsList] = useState([]);
+
+  // Git Version Control State
+  const [gitState, setGitState] = useState(null);
+  const [githubToken, setGithubToken] = useState(() => {
+    try { return sessionStorage.getItem('rotsac-gh-token') || ''; } catch { return ''; }
+  });
 
   // Right Pane State
   const [rightPaneOpen, setRightPaneOpen] = useState(false);
@@ -243,11 +263,21 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Runner Reference
   const terminalRef = useRef(null);
+  const terminalInputRef = useRef(null);
+  const terminalSessionRef = useRef(null);
   const stdinRef = useRef(null);
   const expectedRef = useRef(expectedOutput);
   const unsavedFiles = useRef(new Map());
   useEffect(() => { expectedRef.current = expectedOutput; }, [expectedOutput]);
   const codeRunnerRef = useRef(null);
+
+  const handleGithubTokenChange = useCallback((token) => {
+    setGithubToken(token);
+    try {
+      if (token) sessionStorage.setItem('rotsac-gh-token', token);
+      else sessionStorage.removeItem('rotsac-gh-token');
+    } catch {}
+  }, []);
 
   const isAuthor = isFirebaseConfigured ? Boolean(user && project?.ownerId === user.uid) : myRole === 'author';
   const canEdit = isAuthor || myRole === 'editor';
@@ -261,25 +291,51 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   useEffect(() => () => autosave.flushAll(), [autosave]);
 
+  const appendTerminalOutput = useCallback((text, kind = 'stdout') => {
+    setRunOutputs(prev => [...prev, { text, kind, id: Math.random().toString(36).slice(2) }]);
+    requestAnimationFrame(() => {
+      if (terminalRef.current) {
+        terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+      }
+    });
+  }, []);
+
   // Initialize CodeRunner
   useEffect(() => {
     codeRunnerRef.current = new CodeRunner({
       onOutput: (text, kind) => {
-        setRunOutputs(prev => [...prev, { text, kind, id: Math.random().toString(36).slice(2) }]);
-        if (terminalRef.current) {
-          terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+        if (kind === 'stdin_wait') {
+          requestAnimationFrame(() => terminalInputRef.current?.focus());
+          return;
         }
+        appendTerminalOutput(text, kind);
       },
       onStatusChange: (statusText, running) => {
         setRunStatus(statusText);
+        setIsRunning(Boolean(running));
+        if (running) {
+          requestAnimationFrame(() => terminalInputRef.current?.focus());
+        }
+      },
+      onDiagnostics: (diag) => {
+        if (diag?.compileOutput) {
+          setProblemsList(diag.compileOutput.split(/\r?\n/).filter(Boolean));
+        } else if (diag?.exitCode === 0) {
+          setProblemsList([]);
+        }
       },
       getExpectedOutput: () => expectedRef.current
     });
 
     return () => {
       codeRunnerRef.current?.stop(true);
+      if (terminalSessionRef.current) {
+        terminalSessionRef.current.controller?.abort();
+        stopExecuteSession(terminalSessionRef.current.sessionId).catch(() => {});
+        terminalSessionRef.current = null;
+      }
     };
-  }, [projectId]);
+  }, [projectId, appendTerminalOutput]);
 
   // Load Project & Files
   useEffect(() => {
@@ -623,6 +679,9 @@ export function WorkspaceView({ projectId, onNavigate }) {
         setSaveMessage('');
         toast(`Revision r${newRev} saved.`, 'success');
         if (rightPaneOpen && activeTab === 'history') loadRevisions();
+        if (!import.meta.env.PROD) {
+          gitStatus(projectId).then(setGitState).catch(() => {});
+        }
       } else {
         // Local save
         const nextRev = loadedRevision + 1;
@@ -655,6 +714,9 @@ export function WorkspaceView({ projectId, onNavigate }) {
         setIsDirty(false);
         setSaveMessage('');
         toast(`Revision r${nextRev} saved.`, 'success');
+        if (!import.meta.env.PROD) {
+          gitStatus(projectId, updatedNodes).then(setGitState).catch(() => {});
+        }
       }
     } catch (err) {
       toast(err.message, 'error');
@@ -662,6 +724,43 @@ export function WorkspaceView({ projectId, onNavigate }) {
       setIsSaving(false);
     }
   };
+
+  // Sync project nodes back from Git checkout / pull / terminal file mutations
+  const applySyncedNodesFromGit = useCallback((syncedNodes) => {
+    if (!Array.isArray(syncedNodes)) return;
+    setNodes(syncedNodes);
+    try {
+      localStorage.setItem(`rotsac-nodes-${projectId}`, JSON.stringify(syncedNodes));
+    } catch {}
+    const currentId = selectedIdRef.current;
+    if (currentId) {
+      const updatedFile = syncedNodes.find(n => n.id === currentId && !n.trashed && n.type === 'file');
+      if (updatedFile) {
+        setEditorContent(updatedFile.content || '');
+        setLoadedContent(updatedFile.content || '');
+        setLoadedRevision(updatedFile.revision || 0);
+        setIsDirty(false);
+        unsavedFiles.current.delete(currentId);
+      } else {
+        const first = syncedNodes.find(n => n.type === 'file' && !n.trashed);
+        setSelectedId(first ? first.id : null);
+        setFocusedId(first ? first.id : null);
+        setEditorContent(first ? (first.content || '') : '');
+        setLoadedContent(first ? (first.content || '') : '');
+        setLoadedRevision(first ? (first.revision || 0) : 0);
+        setIsDirty(false);
+      }
+    }
+    if (!isFirebaseConfigured && syncedNodes.length > 0) {
+      syncProjectFiles(projectId, project, syncedNodes).catch(() => {});
+    }
+  }, [projectId, project]);
+
+  // Refresh Git status when workspace loads
+  useEffect(() => {
+    if (!projectId || loading || import.meta.env.PROD) return;
+    gitStatus(projectId, nodes).then(setGitState).catch(() => {});
+  }, [projectId, loading]);
 
   // Run Code
   const handleRun = useCallback(() => {
@@ -671,8 +770,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
     }
 
     setRunPanelOpen(true);
+    setTerminalTab('terminal');
     const lang = detectLanguage(activeNode.name);
     setRunOutputs([]);
+    setProblemsList([]);
 
     if (lang === 'html' || lang === 'css') {
       // Live HTML/CSS preview
@@ -689,9 +790,141 @@ export function WorkspaceView({ projectId, onNavigate }) {
       code: editorContent,
       stdin: stdinValue,
       projectId,
-      pythonRuntime
+      pythonRuntime,
+      jsRuntime
     });
-  }, [activeNode, editorContent, stdinValue, projectId, pythonRuntime, toast]);
+    requestAnimationFrame(() => terminalInputRef.current?.focus());
+  }, [activeNode, editorContent, stdinValue, projectId, pythonRuntime, jsRuntime, toast]);
+
+  // Execute interactive CLI / Git command in Terminal
+  const executeTerminalCommand = useCallback(async (rawCommand) => {
+    const cmd = String(rawCommand || '').trim();
+    if (!cmd) return;
+
+    setRunPanelOpen(true);
+    setTerminalTab('terminal');
+    setTerminalHistory(prev => (prev.at(-1) === cmd ? prev : [...prev.slice(-49), cmd]));
+    setHistoryIndex(-1);
+
+    const branchTag = gitState?.initialized && gitState?.branch ? ` (${gitState.branch})` : '';
+    const cwdTag = terminalCwd ? `/${terminalCwd}` : '';
+    appendTerminalOutput(`rotsac@workspace:${cwdTag || '~'}${branchTag} ➜ ${cmd}\n`, 'prompt');
+
+    if (cmd === 'clear' || cmd === 'cls') {
+      setRunOutputs([]);
+      return;
+    }
+
+    if (cmd === 'run' || cmd.startsWith('run ')) {
+      handleRun();
+      return;
+    }
+
+    if (terminalSessionRef.current) {
+      terminalSessionRef.current.controller?.abort();
+      stopExecuteSession(terminalSessionRef.current.sessionId).catch(() => {});
+      terminalSessionRef.current = null;
+    }
+
+    const controller = new AbortController();
+    setTerminalCmdRunning(true);
+    setRunStatus('RUNNING');
+
+    // Include latest unsaved editor buffer when syncing workspace files if active file exists
+    const effectiveNodes = activeNode && activeNode.type === 'file'
+      ? nodes.map(n => (n.id === activeNode.id ? { ...n, content: editorContent } : n))
+      : nodes;
+
+    try {
+      const { sessionId } = await startTerminalSession(projectId, {
+        command: cmd,
+        nodes: effectiveNodes,
+        cwd: terminalCwd,
+        gitUser: {
+          name: user?.displayName || 'RotSac Developer',
+          email: user?.email || 'developer@rotsac.local'
+        },
+        githubToken
+      });
+
+      terminalSessionRef.current = { sessionId, controller };
+
+      await streamExecuteSession(sessionId, {
+        signal: controller.signal,
+        onEvent: (ev) => {
+          if (ev.type === 'clear') {
+            setRunOutputs([]);
+          } else if (ev.type === 'cwd') {
+            setTerminalCwd(ev.cwd || '');
+          } else if (ev.type === 'stdout' || ev.type === 'stderr' || ev.type === 'info') {
+            appendTerminalOutput(ev.text, ev.type);
+          } else if (ev.type === 'nodes_sync' && Array.isArray(ev.syncedNodes)) {
+            applySyncedNodesFromGit(ev.syncedNodes);
+          } else if (ev.type === 'git_sync') {
+            if (ev.git) setGitState(ev.git);
+            if (Array.isArray(ev.syncedNodes)) applySyncedNodesFromGit(ev.syncedNodes);
+          } else if (ev.type === 'exit') {
+            setRunStatus(ev.exitCode === 0 ? 'FINISHED' : 'ERROR');
+          }
+        }
+      });
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        appendTerminalOutput(`${err.message || 'Terminal command failed.'}\n`, 'stderr');
+        setRunStatus('ERROR');
+      }
+    } finally {
+      terminalSessionRef.current = null;
+      setTerminalCmdRunning(false);
+      requestAnimationFrame(() => terminalInputRef.current?.focus());
+    }
+  }, [
+    projectId,
+    nodes,
+    activeNode,
+    editorContent,
+    terminalCwd,
+    gitState,
+    user,
+    githubToken,
+    handleRun,
+    appendTerminalOutput,
+    applySyncedNodesFromGit
+  ]);
+
+  const handleTerminalSubmit = async (e) => {
+    e?.preventDefault();
+    const text = terminalInput;
+
+    // 1. Running code session -> send interactive stdin
+    if (isRunning && codeRunnerRef.current?.isRunning()) {
+      setTerminalInput('');
+      appendTerminalOutput(text + '\n', 'stdin');
+      try {
+        await codeRunnerRef.current.sendStdin(text + '\n');
+      } catch (err) {
+        appendTerminalOutput(`Failed to send input: ${err.message}\n`, 'stderr');
+      }
+      return;
+    }
+
+    // 2. Running terminal CLI session -> send stdin
+    if (terminalCmdRunning && terminalSessionRef.current?.sessionId) {
+      setTerminalInput('');
+      appendTerminalOutput(text + '\n', 'stdin');
+      try {
+        await sendSessionStdin(terminalSessionRef.current.sessionId, text + '\n');
+      } catch (err) {
+        appendTerminalOutput(`Failed to send input: ${err.message}\n`, 'stderr');
+      }
+      return;
+    }
+
+    // 3. Idle -> run terminal command (git init, git commit, git push, ls, python, etc.)
+    if (!text.trim()) return;
+    setTerminalInput('');
+    await executeTerminalCommand(text);
+  };
 
   // Create or Rename File/Folder
   const handleFileSubmit = async (e) => {
@@ -1112,6 +1345,15 @@ export function WorkspaceView({ projectId, onNavigate }) {
             >
               <span className="side-icon">↶</span> Revisions
             </button>
+            {!import.meta.env.PROD && (
+              <button
+                type="button"
+                className="side-link"
+                onClick={() => { setActiveTab('git'); setRightPaneOpen(true); setSidebarOpen(false); }}
+              >
+                <span className="side-icon">⎇</span> Git Control
+              </button>
+            )}
             <button
               type="button"
               className="side-link"
@@ -1210,6 +1452,17 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 )} — project
               </div>
               <span className="pill">{project?.status?.toUpperCase() || 'ACTIVE'}</span>
+              {!import.meta.env.PROD && gitState?.initialized && (
+                <button
+                  type="button"
+                  className="pill"
+                  onClick={() => { setActiveTab('git'); setRightPaneOpen(true); }}
+                  title="Open Git Version Control"
+                  style={{ border: 'none', cursor: 'pointer' }}
+                >
+                  ⎇ {gitState.branch}{gitState.statusFiles?.length ? ` · ${gitState.statusFiles.length}` : ''}
+                </button>
+              )}
 
               {isFirebaseConfigured && project && user && (
                 <LiveCollaboration projectId={projectId} members={members} identities={memberIdentities}
@@ -1262,11 +1515,11 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 onClick={() => {
                   setTerminalTab('terminal');
                   setRunPanelOpen(true);
-                  requestAnimationFrame(() => stdinRef.current?.focus());
+                  requestAnimationFrame(() => terminalInputRef.current?.focus());
                 }}
-                disabled={!activeNode}
+                title="Open Interactive Terminal & Input"
               >
-                Input
+                Terminal
               </button>
               <button
                 type="button"
@@ -1295,10 +1548,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 type="button"
                 className="compact-btn run-action"
                 onClick={handleRun}
-                disabled={!activeNode || codeRunnerRef.current?.isRunning()}
+                disabled={!activeNode || isRunning}
                 title="Run the selected file (Ctrl/Cmd + Enter)"
               >
-                {codeRunnerRef.current?.isRunning() ? 'Running…' : '▶ Run code'}
+                {isRunning ? 'Running…' : '▶ Run code'}
               </button>
               <button
                 type="button"
@@ -1626,8 +1879,18 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       <button
                         type="button"
                         className="terminal-btn terminal-btn-stop"
-                        disabled={!codeRunnerRef.current?.isRunning()}
-                        onClick={() => codeRunnerRef.current?.stop()}
+                        disabled={!isRunning && !terminalCmdRunning}
+                        onClick={() => {
+                          if (isRunning) codeRunnerRef.current?.stop();
+                          if (terminalCmdRunning && terminalSessionRef.current) {
+                            terminalSessionRef.current.controller?.abort();
+                            stopExecuteSession(terminalSessionRef.current.sessionId).catch(() => {});
+                            terminalSessionRef.current = null;
+                            setTerminalCmdRunning(false);
+                            setRunStatus('STOPPED');
+                            appendTerminalOutput('\n^C\n', 'info');
+                          }
+                        }}
                         title="Stop Execution"
                       >
                         ⏹ Stop
@@ -1639,6 +1902,12 @@ export function WorkspaceView({ projectId, onNavigate }) {
                         className="terminal-btn"
                         onClick={() => {
                           codeRunnerRef.current?.stop(true);
+                          if (terminalSessionRef.current) {
+                            terminalSessionRef.current.controller?.abort();
+                            stopExecuteSession(terminalSessionRef.current.sessionId).catch(() => {});
+                            terminalSessionRef.current = null;
+                            setTerminalCmdRunning(false);
+                          }
                           setRunPanelOpen(false);
                         }}
                         title="Close Terminal Panel"
@@ -1662,22 +1931,39 @@ export function WorkspaceView({ projectId, onNavigate }) {
                             value={pythonRuntime}
                             onChange={e => setPythonRuntime(e.target.value)}
                           >
-                            <option value="browser">Browser · Pyodide (Instant WASM)</option>
-                            <option value="node">Fast Node Runner / Docker</option>
+                            <option value="node">Interactive Local Python</option>
+                            <option value="browser">Browser · Pyodide (WASM)</option>
+                          </select>
+                        </div>
+                      )}
+
+                      {!import.meta.env.PROD && detectLanguage(activeNode?.name) === 'javascript' && (
+                        <div className="terminal-drawer-field">
+                          <label className="terminal-drawer-label" htmlFor="js-runtime">
+                            JS RUNTIME
+                          </label>
+                          <select
+                            id="js-runtime"
+                            className="terminal-drawer-select"
+                            value={jsRuntime}
+                            onChange={e => setJsRuntime(e.target.value)}
+                          >
+                            <option value="node">Interactive Local Node.js</option>
+                            <option value="browser">Browser · Web Worker</option>
                           </select>
                         </div>
                       )}
 
                       <div className="terminal-drawer-field">
                         <label className="terminal-drawer-label" htmlFor="run-stdin-area">
-                          Standard input <span>(enter before Run)</span>
+                          Pre-filled stdin <span>(optional)</span>
                         </label>
                         <textarea
                           id="run-stdin-area"
                           ref={stdinRef}
                           spellCheck={false}
                           className="terminal-drawer-input"
-                          placeholder="Paste input, including line breaks"
+                          placeholder="Optional batch input, or type live in terminal →"
                           rows={2}
                           value={stdinValue}
                           onChange={e => setStdinValue(e.target.value)}
@@ -1699,43 +1985,133 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       </div>
                     </div>
 
-                    <div className="terminal-screen" ref={terminalRef}>
-                      <div className="terminal-prompt-row">
-                        <span className="terminal-prompt-user">rotsac@workspace</span>
-                        <span>:</span>
-                        <span className="terminal-prompt-path">~/{activeNode ? activeNode.name : 'src'}</span>
-                        <span className="terminal-prompt-arrow">➜</span>
-                        <span>{activeNode ? `run ${activeNode.name}` : 'ready'}</span>
+                    <div
+                      className="terminal-screen-wrap"
+                      onClick={() => {
+                        const sel = window.getSelection?.()?.toString();
+                        if (!sel) terminalInputRef.current?.focus();
+                      }}
+                    >
+                      <div className="terminal-screen" ref={terminalRef}>
+                        {terminalTab === 'problems' ? (
+                          problemsList.length === 0 ? (
+                            <span style={{ color: '#5e7264' }}>✓ No compilation problems detected.</span>
+                          ) : (
+                            problemsList.map((line, i) => (
+                              <span key={i} className="terminal-line line-stderr" style={{ display: 'block' }}>
+                                {line}
+                              </span>
+                            ))
+                          )
+                        ) : (
+                          <>
+                            <div className="terminal-prompt-row">
+                              <span className="terminal-prompt-user">rotsac@workspace</span>
+                              <span>:</span>
+                              <span className="terminal-prompt-path">~/{terminalCwd || (activeNode ? activeNode.name : 'src')}</span>
+                              {gitState?.initialized && gitState?.branch && (
+                                <span className="terminal-git-branch">({gitState.branch})</span>
+                              )}
+                              <span className="terminal-prompt-arrow">➜</span>
+                              <span>{isRunning ? `running ${activeNode?.name}` : 'interactive terminal ready'}</span>
+                            </div>
+
+                            {runOutputs.length === 0 ? (
+                              <span style={{ color: '#5e7264' }}>
+                                ▶ Type a command (`git init`, `git status`, `git commit -m "..."`, `git push`, `help`) or press "▶ Run code" and enter live input below.
+                              </span>
+                            ) : (
+                              runOutputs
+                                .filter(o => terminalTab !== 'output' || (o.kind !== 'prompt'))
+                                .map(o => (
+                                  <span key={o.id} className={`terminal-line line-${o.kind}`}>
+                                    {o.text}
+                                  </span>
+                                ))
+                            )}
+
+                            {htmlPreviewDoc && (
+                              <iframe
+                                className="run-preview"
+                                title="Sandboxed HTML Preview"
+                                sandbox="allow-scripts"
+                                srcDoc={htmlPreviewDoc}
+                                style={{
+                                  width: '100%',
+                                  height: '240px',
+                                  border: '1px solid #232c26',
+                                  borderRadius: '6px',
+                                  marginTop: '12px',
+                                  background: '#ffffff'
+                                }}
+                              />
+                            )}
+                          </>
+                        )}
                       </div>
 
-                      {runOutputs.length === 0 ? (
-                        <span style={{ color: '#5e7264' }}>
-                          ▶ Terminal ready. Press "▶ Run code" or Ctrl/Cmd + Enter to execute.
+                      {/* Interactive Terminal Input Bar (Live Stdin + Git / Shell CLI) */}
+                      <form className="terminal-input-bar" onSubmit={handleTerminalSubmit}>
+                        <span className={`terminal-input-prompt ${(isRunning || terminalCmdRunning) ? 'is-stdin' : ''}`}>
+                          {(isRunning || terminalCmdRunning)
+                            ? 'STDIN ▸'
+                            : `~${terminalCwd ? '/' + terminalCwd : ''}${gitState?.initialized && gitState?.branch ? ` (${gitState.branch})` : ''} ➜`}
                         </span>
-                      ) : (
-                        runOutputs.map(o => (
-                          <span key={o.id} className={`terminal-line line-${o.kind}`}>
-                            {o.text}
-                          </span>
-                        ))
-                      )}
-
-                      {htmlPreviewDoc && (
-                        <iframe
-                          className="run-preview"
-                          title="Sandboxed HTML Preview"
-                          sandbox="allow-scripts"
-                          srcDoc={htmlPreviewDoc}
-                          style={{
-                            width: '100%',
-                            height: '240px',
-                            border: '1px solid #232c26',
-                            borderRadius: '6px',
-                            marginTop: '12px',
-                            background: '#ffffff'
+                        <input
+                          ref={terminalInputRef}
+                          type="text"
+                          className="terminal-input-field"
+                          spellCheck={false}
+                          autoComplete="off"
+                          value={terminalInput}
+                          onChange={e => setTerminalInput(e.target.value)}
+                          onKeyDown={e => {
+                            if (isRunning || terminalCmdRunning) return;
+                            if (e.key === 'ArrowUp' && terminalHistory.length > 0) {
+                              e.preventDefault();
+                              const nextIdx = historyIndex === -1
+                                ? terminalHistory.length - 1
+                                : Math.max(0, historyIndex - 1);
+                              setHistoryIndex(nextIdx);
+                              setTerminalInput(terminalHistory[nextIdx] || '');
+                            } else if (e.key === 'ArrowDown' && terminalHistory.length > 0) {
+                              e.preventDefault();
+                              if (historyIndex === -1) return;
+                              if (historyIndex >= terminalHistory.length - 1) {
+                                setHistoryIndex(-1);
+                                setTerminalInput('');
+                              } else {
+                                const nextIdx = historyIndex + 1;
+                                setHistoryIndex(nextIdx);
+                                setTerminalInput(terminalHistory[nextIdx] || '');
+                              }
+                            }
                           }}
+                          placeholder={
+                            (isRunning || terminalCmdRunning)
+                              ? 'Type program input and press Enter…'
+                              : 'Enter command (git init, git add ., git commit -m "...", git push, ls, run, help)…'
+                          }
                         />
-                      )}
+                        {(isRunning || terminalCmdRunning) && (
+                          <button
+                            type="button"
+                            className="terminal-input-action"
+                            title="Send End-of-File (Ctrl+D)"
+                            onClick={() => {
+                              if (isRunning) codeRunnerRef.current?.sendStdin('', true);
+                              else if (terminalSessionRef.current?.sessionId) {
+                                sendSessionStdin(terminalSessionRef.current.sessionId, '', true).catch(() => {});
+                              }
+                            }}
+                          >
+                            EOF
+                          </button>
+                        )}
+                        <button type="submit" className="terminal-input-send">
+                          {(isRunning || terminalCmdRunning) ? 'Send ↵' : 'Run ↵'}
+                        </button>
+                      </form>
                     </div>
                   </div>
                 </section>
@@ -1773,6 +2149,15 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 >
                   HISTORY
                 </button>
+                {!import.meta.env.PROD && (
+                  <button
+                    type="button"
+                    className={activeTab === 'git' ? 'active' : ''}
+                    onClick={() => setActiveTab('git')}
+                  >
+                    GIT
+                  </button>
+                )}
                 <button
                   type="button"
                   className={activeTab === 'team' ? 'active' : ''}
@@ -1795,6 +2180,25 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   TRASH
                 </button>
               </div>
+
+              {/* Git Version Control Tab */}
+              {activeTab === 'git' && !import.meta.env.PROD && (
+                <GitPanel
+                  projectId={projectId}
+                  nodes={activeNode && activeNode.type === 'file'
+                    ? nodes.map(n => (n.id === activeNode.id ? { ...n, content: editorContent } : n))
+                    : nodes}
+                  canEdit={canEditMain}
+                  user={user}
+                  gitState={gitState}
+                  onGitStateChange={setGitState}
+                  onNodesSynced={applySyncedNodesFromGit}
+                  githubToken={githubToken}
+                  onGithubTokenChange={handleGithubTokenChange}
+                  onToast={toast}
+                  onRunInTerminal={(cmd) => executeTerminalCommand(cmd)}
+                />
+              )}
 
               {/* History Tab */}
               {activeTab === 'history' && (
