@@ -7,8 +7,8 @@ service cloud.firestore {
     function memberDoc(pid, uid) { return /databases/$(database)/documents/projects/$(pid)/members/$(uid); }
     function inviteDoc(pid, iid) { return /databases/$(database)/documents/projects/$(pid)/invites/$(iid); }
     function hasProject(pid) {
-      return loggedIn() && (exists(memberDoc(pid, request.auth.uid)) ||
-        (exists(projectDoc(pid)) && get(projectDoc(pid)).data.ownerId == request.auth.uid));
+      return loggedIn() && exists(projectDoc(pid)) &&
+        (exists(memberDoc(pid, request.auth.uid)) || get(projectDoc(pid)).data.ownerId == request.auth.uid);
     }
     function projectOwner(pid) {
       return loggedIn() && exists(projectDoc(pid)) && get(projectDoc(pid)).data.ownerId == request.auth.uid;
@@ -37,23 +37,39 @@ service cloud.firestore {
     function filePath(pid, fid) {
       return /databases/$(database)/documents/projects/$(pid)/nodes/$(fid);
     }
-    function validMerge(pid, rid, d) {
-      let current = get(filePath(pid, d.fileId)).data;
-      let updated = getAfter(filePath(pid, d.fileId)).data;
-      let versionId = 'review_' + rid;
-      let version = getAfter(/databases/$(database)/documents/projects/$(pid)/nodes/$(d.fileId)/versions/$(versionId)).data;
-      return current.type == 'file' && !current.trashed && !updated.trashed
-        && current.name == d.filename && updated.name == d.filename
-        && current.revision == d.baseRevision && current.content == d.before
-        && updated.revision == d.baseRevision + 1 && updated.content == d.after
-        && version.revision == updated.revision && version.content == updated.content
-        && version.createdAt == request.time && version.createdBy == request.auth.uid;
-    }
     function validProposal(pid, d) {
       let file = get(filePath(pid, d.fileId)).data;
       return file.type == 'file' && file.trashed == false
         && d.filename == file.name && d.baseRevision == file.revision
         && d.before == file.content && d.after != file.content;
+    }
+    function validPosition(pos) {
+      return pos is map && pos.keys().hasOnly(['line','ch'])
+        && pos.line is int && pos.line >= 0 && pos.line <= 150000
+        && pos.ch is int && pos.ch >= 0 && pos.ch <= 150000;
+    }
+    function validPresence(d) {
+      return d.keys().hasOnly(['uid','workspaceUid','userName','memberId','fileId','filename',
+        'cursor','selection','isTyping','idle','updatedAt'])
+        && d.uid == request.auth.uid && d.updatedAt == request.time
+        && d.workspaceUid in ['', request.auth.uid]
+        && d.userName is string && d.userName.size() <= 80
+        && d.memberId is string && d.memberId.size() <= 80
+        && d.fileId is string && d.fileId.size() <= 120
+        && d.filename is string && d.filename.size() <= 80
+        && d.isTyping is bool && d.idle is bool && validPosition(d.cursor)
+        && (d.selection == null || (d.selection is map && d.selection.keys().hasOnly(['from','to'])
+          && validPosition(d.selection.from) && validPosition(d.selection.to)));
+    }
+    function validRunResult(result) {
+      return result == null || (result is map
+        && result.keys().hasOnly(['stdout','stderr','compileOutput','exitCode','status','elapsedMs'])
+        && result.stdout is string && result.stdout.size() <= 50000
+        && result.stderr is string && result.stderr.size() <= 100000
+        && result.compileOutput is string && result.compileOutput.size() <= 100000
+        && (result.exitCode == null || result.exitCode is int)
+        && result.status in ['FINISHED','ERROR','UNSUPPORTED']
+        && result.elapsedMs is int && result.elapsedMs >= 0);
     }
     function allowedRole(role) { return role in ['viewer','editor']; }
     function nodeFields(d) {
@@ -82,6 +98,12 @@ service cloud.firestore {
       match /invitations/{projectId} {
         allow get, list: if isSelf(uid);
         allow create, update, delete: if false;
+      }
+      match /notifications/{notificationId} {
+        allow read: if isSelf(uid);
+        allow update: if isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read == true;
+        allow create, delete: if false;
       }
       match /projectRefs/{pid} {
         allow get, list: if isSelf(uid);
@@ -175,9 +197,16 @@ service cloud.firestore {
         allow get, list: if hasProject(pid);
         allow create, update, delete: if hasProject(pid) && request.auth.uid == uid;
       }
+      match /presenceSessions/{sid} {
+        allow get, list: if hasProject(pid);
+        allow create: if hasProject(pid) && validPresence(request.resource.data);
+        allow update: if hasProject(pid) && resource.data.uid == request.auth.uid
+          && validPresence(request.resource.data);
+        allow delete: if hasProject(pid) && resource.data.uid == request.auth.uid;
+      }
       match /drafts/{uid}/files/{fid} {
-        allow get: if isSelf(uid) && hasProject(pid);
-        allow create, update: if isSelf(uid) && reviewsEnabled(pid) && writer(pid)
+        allow get, list: if hasProject(pid);
+        allow create, update: if isSelf(uid) && hasProject(pid) && reviewsEnabled(pid) && writer(pid)
           && request.resource.data.keys().hasOnly(['content','baseRevision','baseContent','updatedAt'])
           && request.resource.data.content is string && request.resource.data.content.size() <= 150000
           && request.resource.data.baseContent is string && request.resource.data.baseContent.size() <= 150000
@@ -187,19 +216,27 @@ service cloud.firestore {
       match /reviews/{rid} {
         allow get, list: if projectOwner(pid) || (hasProject(pid) && resource.data.contributorId == request.auth.uid);
         allow create: if loggedIn() && reviewsEnabled(pid) && writer(pid) && !projectOwner(pid)
-          && request.resource.data.keys().hasOnly(['fileId','filename','contributorId','baseRevision','before','after','status','createdAt'])
+          && request.resource.data.keys().hasOnly(['fileId','filename','contributorId','baseRevision','before','after','status','createdAt','title','description','stdin'])
           && request.resource.data.contributorId == request.auth.uid
           && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
           && request.resource.data.fileId is string && request.resource.data.fileId.matches('^[A-Za-z0-9_-]{1,120}$')
           && request.resource.data.after is string && request.resource.data.after.size() <= 150000
+          && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 120
+          && request.resource.data.get('description', '') is string && request.resource.data.get('description', '').size() <= 1000
+          && request.resource.data.get('stdin', '') is string && request.resource.data.get('stdin', '').size() <= 16000
           && validProposal(pid, request.resource.data);
-        allow update: if projectOwner(pid) && resource.data.status == 'pending'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','comment','reviewerId','reviewedAt'])
-          && request.resource.data.status in ['approved','rejected','changes_requested']
-          && request.resource.data.reviewerId == request.auth.uid && request.resource.data.reviewedAt == request.time
-          && request.resource.data.comment is string && request.resource.data.comment.size() <= 1000
-          && (request.resource.data.status == 'approved' || request.resource.data.comment.size() > 0)
-          && (request.resource.data.status != 'approved' || validMerge(pid, rid, resource.data));
+        allow update, delete: if false;
+        match /runs/{runId} {
+          allow read: if projectOwner(pid);
+          allow create: if projectOwner(pid) && exists(/databases/$(database)/documents/projects/$(pid)/reviews/$(rid))
+            && request.resource.data.keys().hasOnly(['previous','proposed','input','expected','createdAt'])
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.input is string && request.resource.data.input.size() <= 16000
+            && request.resource.data.expected is string && request.resource.data.expected.size() <= 16000
+            && validRunResult(request.resource.data.previous) && validRunResult(request.resource.data.proposed)
+            && (request.resource.data.previous != null || request.resource.data.proposed != null);
+          allow update, delete: if false;
+        }
       }
       match /nodes/{nid} {
         allow get, list: if hasProject(pid);

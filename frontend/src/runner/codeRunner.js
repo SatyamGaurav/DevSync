@@ -21,10 +21,11 @@ export function detectLanguage(filename) {
 }
 
 export class CodeRunner {
-  constructor({ onOutput, onStatusChange, getExpectedOutput }) {
+  constructor({ onOutput, onStatusChange, getExpectedOutput, onDiagnostics }) {
     this.onOutput = onOutput;
     this.onStatusChange = onStatusChange;
     this.getExpectedOutput = getExpectedOutput;
+    this.onDiagnostics = onDiagnostics;
     this.activeRun = null;
     this.disposeBrowser = null;
     this.activeController = null;
@@ -90,7 +91,7 @@ export class CodeRunner {
     this.onStatusChange?.(finalStatus, false);
   }
 
-  async run({ name, code, stdin = '', projectId, pythonRuntime = 'browser' }) {
+  async run({ name, code, stdin = '', projectId, pythonRuntime = 'browser', isolatedOnly = false }) {
     if (this.activeRun) this.stop(true);
 
     const lang = detectLanguage(name);
@@ -106,8 +107,8 @@ export class CodeRunner {
       return;
     }
 
-    const publicCompiler = usesPublicCompiler(lang);
-    const browserPython = lang === 'python' && (import.meta.env.PROD || pythonRuntime === 'browser');
+    const publicCompiler = usesPublicCompiler(lang, isolatedOnly);
+    const browserPython = lang === 'python' && (isolatedOnly || import.meta.env.PROD || pythonRuntime === 'browser');
 
     const runId = Math.random().toString(36).slice(2);
     this.activeRun = { id: runId, lang, name, startTime: performance.now() };
@@ -137,6 +138,10 @@ export class CodeRunner {
 
     if (publicCompiler) {
       return this.runPublicCompiler(lang, name, code, stdin, runId);
+    }
+    if (isolatedOnly) {
+      this.finish('error', 'No isolated runtime is available for this file.');
+      return;
     }
     // The Node runner is used for local development.
     return this.runRemote(lang, name, code, stdin, projectId, runId);
@@ -168,7 +173,8 @@ export class CodeRunner {
     try {
       const result = await runInCompilerExplorer(language, name, code, stdin, controller.signal);
       if (this.activeRun?.id !== runId) return;
-      if (result.compileOutput) this.onOutput?.(result.compileOutput, 'stderr');
+      this.onDiagnostics?.({compileOutput: result.compileOutput, exitCode: result.didExecute ? result.exitCode : null});
+      if (result.compileOutput) this.onOutput?.(result.compileOutput, 'stderr', 'compilation');
       if (result.stdout) {
         this.capturedStdout += result.stdout;
         this.onOutput?.(result.stdout, 'stdout');
@@ -217,8 +223,9 @@ export class CodeRunner {
         throw new Error(data.error || `Execution rejected (${response.status})`);
       }
 
+      this.onDiagnostics?.({compileOutput: data.compile_output || '', exitCode: data.exit_code ?? null});
       if (data.compile_output) {
-        this.onOutput?.(data.compile_output + '\n', 'stderr');
+        this.onOutput?.(data.compile_output + '\n', 'stderr', 'compilation');
       }
       if (data.stdout) {
         this.capturedStdout += data.stdout;

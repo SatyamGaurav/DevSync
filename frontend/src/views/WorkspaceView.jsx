@@ -3,6 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { CodeEditor } from '../components/CodeEditor';
+import { DraftAutosave } from '../services/draftAutosave';
+import { LiveCollaboration } from '../components/LiveCollaboration';
+import { ReviewSubmission } from '../components/ReviewSubmission';
+import { ReviewNotifications } from '../components/ReviewNotifications';
 import { ContributionReview } from '../components/ContributionReview';
 import {loadDraft, saveDraft, submitReview} from '../services/reviews';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
@@ -137,6 +141,9 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Live Collaborative Cursors & Presence
   const [collabUsers, setCollabUsers] = useState([]);
+  const [presenceError, setPresenceError] = useState('');
+  const [submissionOpen, setSubmissionOpen] = useState(false);
+  const [loadedDraftId, setLoadedDraftId] = useState(null);
   const collabManagerRef = useRef(null);
   const selectedIdRef = useRef(selectedId);
   useEffect(() => {
@@ -145,9 +152,12 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Initialize Live Collaboration Manager (Real-time Cursors & Presence)
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || (isFirebaseConfigured && !user)) return;
 
-    const manager = new CollabPresenceManager(projectId, user, effectiveMemberId);
+    setPresenceError('');
+    const manager = new CollabPresenceManager(projectId, user, effectiveMemberId, error => {
+      setPresenceError(error ? errorMessage(error) : '');
+    });
     collabManagerRef.current = manager;
 
     const unsubPresence = manager.subscribe((users) => {
@@ -240,8 +250,15 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   const isAuthor = isFirebaseConfigured ? Boolean(user && project?.ownerId === user.uid) : myRole === 'author';
   const canEdit = isAuthor || myRole === 'editor';
-  const isDraftEditor = Boolean(isFirebaseConfigured && project?.reviewRequired && myRole === 'editor');
+  const isDraftEditor = Boolean(isFirebaseConfigured && project?.reviewRequired && !isAuthor && myRole === 'editor');
   const canEditMain = canEdit && !isDraftEditor;
+
+  const autosave = useMemo(() => new DraftAutosave(
+    (fileId, draft) => saveDraft(projectId, user.uid, fileId, draft.content, draft.baseRevision, draft.baseContent),
+    error => toast(errorMessage(error), 'error')
+  ), [projectId, user?.uid, toast]);
+
+  useEffect(() => () => autosave.flushAll(), [autosave]);
 
   // Initialize CodeRunner
   useEffect(() => {
@@ -413,12 +430,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
   }, [nodes, selectedId]);
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !activeNode || isDirty || isSaving) return;
-    if (activeNode.revision <= loadedRevision) return;
+    if (!isFirebaseConfigured || !activeNode || isSaving || activeNode.revision <= loadedRevision) return;
+    if (isDirty && (!isDraftEditor || editorContent !== activeNode.content)) return;
+    unsavedFiles.current.delete(activeNode.id);
+    setIsDirty(false);
     setEditorContent(activeNode.content);
     setLoadedContent(activeNode.content);
     setLoadedRevision(activeNode.revision);
-  }, [activeNode, isDirty, isSaving, loadedRevision]);
+  }, [activeNode, editorContent, isDraftEditor, isDirty, isSaving, loadedRevision]);
 
   // Select first file if none selected
   useEffect(() => {
@@ -439,7 +458,9 @@ export function WorkspaceView({ projectId, onNavigate }) {
     if (!isDraftEditor || !selectedId || !user?.uid) return;
     let active = true;
     loadDraft(projectId, user.uid, selectedId).then(draft => {
-      if (!active || !draft || unsavedFiles.current.has(selectedId)) return;
+      if (!active) return;
+      setLoadedDraftId(selectedId);
+      if (!draft || draft.content === draft.baseContent || draft.content === activeNode?.content || unsavedFiles.current.has(selectedId)) return;
       unsavedFiles.current.set(selectedId, draft);
       setEditorContent(draft.content);
       setLoadedContent(draft.baseContent);
@@ -447,17 +468,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
       setIsDirty(draft.content !== draft.baseContent);
     }).catch(error => { if (active) toast(error.message, 'error'); });
     return () => { active = false; };
-  }, [isDraftEditor, selectedId, projectId, user?.uid, toast]);
+  }, [isDraftEditor, selectedId, projectId, user?.uid, toast, activeNode?.content]);
 
-  // Save private draft changes after a pause. Pending Firestore writes sync on reconnect.
   useEffect(() => {
-    if (!isDraftEditor || !selectedId || !isDirty || !user?.uid || editorContent.length > 150000) return;
-    const timer = setTimeout(() => {
-      saveDraft(projectId, user.uid, selectedId, editorContent, loadedRevision, loadedContent)
-        .catch(error => toast(error.message, 'error'));
-    }, 900);
-    return () => clearTimeout(timer);
-  }, [isDraftEditor, selectedId, isDirty, user?.uid, projectId, editorContent, loadedRevision, loadedContent, toast]);
+    const manager = collabManagerRef.current;
+    if (!manager) return;
+    manager.workspaceUid = isDraftEditor ? user.uid : '';
+    manager.updateCursor({fileId: activeNode?.id, filename: activeNode?.name, selection: null});
+  }, [activeNode?.id, activeNode?.name, isDraftEditor, projectId, user, effectiveMemberId]);
 
   // File selection
   const handleSelectNode = (node) => {
@@ -476,11 +494,12 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
     if (isSaving || node.id === selectedId) return;
     const draft = unsavedFiles.current.get(node.id);
+    setLoadedDraftId(null);
     setSelectedId(node.id);
     setEditorContent(draft?.content ?? node.content ?? '');
     setLoadedContent(draft?.baseContent ?? node.content ?? '');
     setLoadedRevision(draft?.baseRevision ?? node.revision ?? 0);
-    setIsDirty(Boolean(draft));
+    setIsDirty(Boolean(draft && draft.content !== draft.baseContent));
   };
 
   // Revisions history
@@ -527,7 +546,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   // Save Revision
   const handleSave = async (restoreContent) => {
-    if (!activeNode || !canEdit || isSaving) return;
+    if (!activeNode || !canEdit || isSaving || (isDraftEditor && loadedDraftId !== activeNode.id)) return;
 
     const contentToSave = restoreContent !== undefined ? restoreContent : editorContent;
     if (contentToSave.length > 150000) {
@@ -537,8 +556,9 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
     if (isDraftEditor) {
       try {
-        await saveDraft(projectId, user.uid, activeNode.id, contentToSave, loadedRevision, loadedContent);
-        toast('Private draft saved.', 'success');
+        autosave.schedule(activeNode.id, {content: contentToSave, baseRevision: loadedRevision, baseContent: loadedContent});
+        await autosave.flush(activeNode.id);
+        toast('Draft saved.', 'success');
       } catch (error) {
         toast(error.message, 'error');
       }
@@ -1113,7 +1133,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
               {isAuthor
                 ? 'You created this project. Only you can manage roles and invitations.'
                 : canEdit
-                ? 'You can edit files, create folders, and save revisions.'
+                ? (isDraftEditor ? 'You can edit your drafts and submit them for review.' : 'You can edit files, create folders, and save revisions.')
                 : 'You have viewer access. Editing is disabled.'}
             </p>
           </div>
@@ -1202,7 +1222,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     {initials(user?.displayName || effectiveMemberId || 'You')}
                   </span>
                   {/* Remote Collaborators */}
-                  {collabUsers.map(u => (
+                  {collabUsers.slice(0, 4).map(u => (
                     <span
                       key={u.userId}
                       className="collab-avatar-pill"
@@ -1226,13 +1246,27 @@ export function WorkspaceView({ projectId, onNavigate }) {
             </div>
 
             <div className="project-toolbar">
+              {isFirebaseConfigured && project && user && (
+                <LiveCollaboration projectId={projectId} members={members} identities={memberIdentities}
+                  sessions={collabUsers} nodes={nodes} uid={user.uid} error={presenceError} onOpen={loadTeamMembers} />
+              )}
+              {isDraftEditor && <ReviewNotifications uid={user.uid} />}
               {isFirebaseConfigured && project && (isAuthor || isDraftEditor) && (
                 <ContributionReview projectId={projectId} uid={user?.uid} owner={isAuthor} enabled={project.reviewRequired === true} />
+              )}
+              {submissionOpen && isDraftEditor && activeNode?.type === 'file' && (
+                <ReviewSubmission file={activeNode} before={loadedContent} after={editorContent}
+                  onClose={() => setSubmissionOpen(false)} onSubmit={async details => {
+                    await autosave.flush(activeNode.id);
+                    await submitReview(projectId, user.uid, activeNode.id, editorContent, loadedRevision, loadedContent, details);
+                    toast('Contribution submitted for owner review.', 'success');
+                  }} />
               )}
               {isDraftEditor && activeNode?.type === 'file' && activeNode.revision !== loadedRevision && (
                 <button type="button" className="compact-btn" disabled={isSaving} onClick={async () => {
                   setIsSaving(true);
                   try {
+                    await autosave.flush(activeNode.id);
                     await saveDraft(projectId, user.uid, activeNode.id, editorContent, activeNode.revision, activeNode.content);
                     unsavedFiles.current.set(activeNode.id, {content: editorContent, baseRevision: activeNode.revision, baseContent: activeNode.content});
                     setLoadedRevision(activeNode.revision);
@@ -1243,20 +1277,11 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   } finally {
                     setIsSaving(false);
                   }
-                }}>Use latest revision as draft base</button>
+                }}>Keep draft and update its base revision</button>
               )}
               {isDraftEditor && activeNode?.type === 'file' && (
-                <button type="button" className="compact-btn" disabled={!isDirty || isSaving || loadedRevision !== activeNode.revision} onClick={async () => {
-                  setIsSaving(true);
-                  try {
-                    await submitReview(projectId, user.uid, activeNode.id, editorContent, loadedRevision, loadedContent);
-                    toast('Contribution submitted for owner review.', 'success');
-                  } catch (error) {
-                    toast(error.message, 'error');
-                  } finally {
-                    setIsSaving(false);
-                  }
-                }}>Submit draft</button>
+                <button type="button" className="compact-btn" disabled={!isDirty || isSaving || loadedRevision !== activeNode.revision}
+                  onClick={() => setSubmissionOpen(true)}>Export for Review</button>
               )}
               <button
                 type="button"
@@ -1448,13 +1473,14 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 </div>
                 <div className="tab-actions">
                   <span className="editor-statusline">
+                    {isDraftEditor ? 'YOUR DRAFT · ' : 'MAIN PROJECT · '}
                     {canEdit ? (isDirty ? 'UNSAVED CHANGES' : 'ALL CHANGES SAVED') : 'READ ONLY'}
                   </span>
                   <button
                     type="button"
                     className="tab-action-btn"
                     title="New File"
-                    disabled={!canEdit}
+                    disabled={!canEditMain}
                     onClick={() => {
                       setFileModalMode('file');
                       setFileModalName('');
@@ -1484,14 +1510,17 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     value={editorContent}
                     filename={activeNode.name}
                     fileId={activeNode.id}
-                    readOnly={!canEdit}
+                    readOnly={!canEdit || (isDraftEditor && loadedDraftId !== activeNode.id)}
                     onChange={(newVal) => {
                       setEditorContent(newVal);
                       const dirty = newVal !== loadedContent;
                       setIsDirty(dirty);
-                      if (dirty) unsavedFiles.current.set(activeNode.id, {content: newVal, baseContent: loadedContent, baseRevision: loadedRevision});
+                      const draft = {content: newVal, baseContent: loadedContent, baseRevision: loadedRevision};
+                      if (dirty || isDraftEditor) unsavedFiles.current.set(activeNode.id, draft);
                       else unsavedFiles.current.delete(activeNode.id);
-                      if (!isFirebaseConfigured) collabManagerRef.current?.broadcastEdit({
+                      if (isDraftEditor && newVal.length <= 150000) autosave.schedule(activeNode.id, draft);
+                      if (isFirebaseConfigured) collabManagerRef.current?.markTyping();
+                      else collabManagerRef.current?.broadcastEdit({
                         fileId: activeNode.id,
                         content: newVal
                       });
@@ -1504,7 +1533,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                         selection
                       });
                     }}
-                    remoteUsers={collabUsers}
+                    remoteUsers={collabUsers.filter(session => (session.workspaceUid || '') === (isDraftEditor ? user.uid : ''))}
                     onSave={() => handleSave()}
                     onRun={handleRun}
                     onMetaChange={setEditorMeta}

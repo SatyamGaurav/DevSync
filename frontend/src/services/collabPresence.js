@@ -39,16 +39,18 @@ function getCollabHeaders(memberId, userId) {
 }
 
 export class CollabPresenceManager {
-  constructor(projectId, user, memberId) {
+  constructor(projectId, user, memberId, onError) {
     this.projectId = projectId;
     this.user = user;
     this.memberId = memberId || (user?.email ? user.email.split('@')[0] : 'dev');
     
     // Assign a unique session client suffix so separate tabs or incognito windows are always distinct active participants
-    const sessionToken = Math.random().toString(36).slice(2, 7);
-    this.userId = isFirebaseConfigured && user?.uid ? user.uid : (user?.uid ? `${user.uid}_${sessionToken}` : `client_${sessionToken}`);
+    const sessionToken = globalThis.crypto.randomUUID();
+    this.userId = sessionToken;
+    this.onError = onError;
+    this.lastInteraction = Date.now();
     this.userName = user?.displayName || this.memberId;
-    this.color = getUserColor(this.userId);
+    this.color = getUserColor(user?.uid || this.userId);
 
     this.remoteUsers = new Map(); // userId -> userData
     this.listeners = new Set();
@@ -76,7 +78,7 @@ export class CollabPresenceManager {
     this.heartbeatInterval = setInterval(() => {
       this.cleanStaleUsers();
       this.broadcastPresence(true);
-    }, 12000);
+    }, 20000);
 
     // Unload handler
     this.onUnload = () => this.destroy();
@@ -127,7 +129,7 @@ export class CollabPresenceManager {
   initFirestore() {
     if (!isFirebaseConfigured || !db || !this.user) return;
     try {
-      const presCol = collection(db, 'projects', this.projectId, 'presence');
+      const presCol = collection(db, 'projects', this.projectId, 'presenceSessions');
       this.unsubFirestore = onSnapshot(presCol, (snap) => {
         const now = Date.now();
         snap.docChanges().forEach((change) => {
@@ -137,18 +139,18 @@ export class CollabPresenceManager {
 
           if (change.type === 'removed') {
             this.remoteUsers.delete(uid);
-          } else if (data) {
+          } else if (data?.updatedAt?.toMillis && now - data.updatedAt.toMillis() < 65000) {
             this.remoteUsers.set(uid, {
               ...data,
               userId: uid,
-              color: getUserColor(uid),
-              lastActive: data.updatedAt?.toMillis?.() || now
+              color: getUserColor(data.uid),
+              lastActive: data.updatedAt.toMillis()
             });
           }
         });
         this.notify();
-      }, () => {});
-    } catch {}
+      }, error => this.onError?.(error));
+    } catch (error) { this.onError?.(error); }
   }
 
   handleIncomingEvent(data) {
@@ -217,7 +219,7 @@ export class CollabPresenceManager {
     const now = Date.now();
     let changed = false;
     for (const [uid, user] of this.remoteUsers.entries()) {
-      if (now - (user.lastActive || 0) > 35000) {
+      if (now - (user.lastActive || 0) > 65000) {
         this.remoteUsers.delete(uid);
         changed = true;
       }
@@ -258,32 +260,39 @@ export class CollabPresenceManager {
     return () => this.projectDeletedListeners.delete(callback);
   }
 
-  updateCursor({ fileId, filename, cursor, selection, isTyping = false }) {
+  updateCursor({ fileId, filename, cursor, selection }) {
+    const position = ({line, ch}) => ({line, ch});
+    this.lastInteraction = Date.now();
+    this.currentCursor = cursor ? position(cursor) : fileId === this.currentFileId ? this.currentCursor : {line: 0, ch: 0};
+    if (fileId !== this.currentFileId) {
+      this.isTyping = false;
+      clearTimeout(this.typingTimeout);
+    }
     this.currentFileId = fileId;
     this.currentFilename = filename;
-    this.currentCursor = cursor || this.currentCursor;
-    this.currentSelection = selection;
-    this.isTyping = isTyping;
-
-    if (isTyping) {
-      clearTimeout(this.typingTimeout);
-      this.typingTimeout = setTimeout(() => {
-        this.isTyping = false;
-        this.broadcastPresence();
-      }, 1500);
-    }
+    this.currentSelection = selection ? {from: position(selection.from), to: position(selection.to)} : null;
 
     if (!this.throttleTimer) {
       this.broadcastPresence();
       this.throttleTimer = setTimeout(() => {
         this.throttleTimer = null;
-        if (isFirebaseConfigured) this.broadcastPresence();
+        this.broadcastPresence();
       }, isFirebaseConfigured ? 350 : 80);
     }
   }
 
-  broadcastEdit({ fileId, content, cursor }) {
+  markTyping() {
     this.isTyping = true;
+    this.updateCursor({ fileId: this.currentFileId, filename: this.currentFilename, selection: this.currentSelection });
+    clearTimeout(this.typingTimeout);
+    this.typingTimeout = setTimeout(() => {
+      this.isTyping = false;
+      this.broadcastPresence();
+    }, 1500);
+  }
+
+  broadcastEdit({ fileId, content, cursor }) {
+    this.markTyping();
     const payload = {
       type: 'edit',
       userId: this.userId,
@@ -309,6 +318,7 @@ export class CollabPresenceManager {
   }
 
   broadcastPresence(heartbeat = false) {
+    if (this.destroyed) return;
     const payload = {
       type: 'presence',
       userId: this.userId,
@@ -319,11 +329,12 @@ export class CollabPresenceManager {
       cursor: this.currentCursor,
       selection: this.currentSelection,
       isTyping: this.isTyping,
+      idle: Date.now() - this.lastInteraction > 60000,
       lastActive: Date.now()
     };
 
     const { lastActive, ...position } = payload;
-    const fingerprint = JSON.stringify(position);
+    const fingerprint = JSON.stringify([position, this.workspaceUid]);
     if (!heartbeat && this.lastPresence === fingerprint) return;
     this.lastPresence = fingerprint;
 
@@ -342,22 +353,35 @@ export class CollabPresenceManager {
     // 3. Firestore presence doc (cloud)
     if (isFirebaseConfigured && db && this.user) {
       try {
-        const pDoc = doc(db, 'projects', this.projectId, 'presence', this.userId);
+        const pDoc = doc(db, 'projects', this.projectId, 'presenceSessions', this.userId);
         setDoc(pDoc, {
-          userName: this.userName,
-          memberId: this.memberId,
+          uid: this.user.uid,
+          workspaceUid: this.workspaceUid || '',
+          userName: this.userName.slice(0, 80),
+          memberId: this.memberId.slice(0, 80),
           fileId: this.currentFileId || '',
           filename: this.currentFilename || '',
           cursor: this.currentCursor,
           selection: this.currentSelection || null,
           isTyping: this.isTyping,
+          idle: payload.idle,
           updatedAt: serverTimestamp()
-        }, { merge: true }).catch(() => {});
-      } catch {}
+        }).then(() => {
+          if (this.hadWriteError && !this.destroyed) this.onError?.(null);
+          this.hadWriteError = false;
+        }).catch(error => {
+          if (this.destroyed) return;
+          this.hadWriteError = true;
+          this.lastPresence = null;
+          this.onError?.(error);
+        });
+      } catch (error) { this.onError?.(error); }
     }
   }
 
   destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
     clearInterval(this.heartbeatInterval);
     clearTimeout(this.throttleTimer);
     clearTimeout(this.typingTimeout);
@@ -391,7 +415,7 @@ export class CollabPresenceManager {
 
     if (isFirebaseConfigured && db && this.user) {
       try {
-        const pDoc = doc(db, 'projects', this.projectId, 'presence', this.userId);
+        const pDoc = doc(db, 'projects', this.projectId, 'presenceSessions', this.userId);
         deleteDoc(pDoc).catch(() => {});
       } catch {}
     }
@@ -399,5 +423,8 @@ export class CollabPresenceManager {
     this.remoteUsers.clear();
     this.listeners.clear();
     this.editListeners.clear();
+    this.fileSyncListeners.clear();
+    this.permissionRevokedListeners.clear();
+    this.projectDeletedListeners.clear();
   }
 }
