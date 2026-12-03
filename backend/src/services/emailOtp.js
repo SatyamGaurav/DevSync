@@ -64,7 +64,17 @@ function createEmailOtp({database, secret, sendEmail, clock = Date.now}) {
         expires: now + 5 * minute, expiresAt: new Date(now + 5 * minute), resendAfter: now + minute, attempts: 0});
       return true;
     });
-    if (sent) await sendEmail({email, code});
+    if (sent) {
+      try {
+        await sendEmail({email, code});
+      } catch (error) {
+        await database.runTransaction(async tx => {
+          const current = await tx.get(challenge);
+          if (current.data()?.generation === generation) tx.delete(challenge);
+        });
+        throw error;
+      }
+    }
     return {verificationRequired: sent};
   }
 

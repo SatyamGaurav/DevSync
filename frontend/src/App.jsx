@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LandingView } from './views/LandingView';
@@ -10,6 +10,11 @@ const WorkspaceView = lazy(() => Promise.all([import('./views/WorkspaceView'), l
   .then(([module]) => ({ default: module.WorkspaceView })));
 
 export function App() {
+  return <ThemeProvider><AuthProvider><ToastProvider><Routes /></ToastProvider></AuthProvider></ThemeProvider>;
+}
+
+function Routes() {
+  const { user, loading } = useAuth();
   const [currentView, setCurrentView] = useState('landing'); // 'landing' | 'dashboard' | 'workspace'
   const [activeProjectId, setActiveProjectId] = useState(null);
 
@@ -53,30 +58,15 @@ export function App() {
     window.history.pushState({}, '', `/project.html?id=${encodeURIComponent(id)}`);
   };
 
+  if (loading) return <p role="status">Checking your account…</p>;
+  const view = user ? currentView : 'landing';
+  if (view === 'landing') return <LandingView onNavigate={handleNavigate} />;
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <ToastProvider>
-          {currentView === 'landing' && (
-            <LandingView onNavigate={handleNavigate} />
-          )}
-          <Suspense fallback={<p role="status">Loading workspace…</p>}>
-          {currentView === 'dashboard' && (
-            <DashboardView
-              onNavigate={handleNavigate}
-              onOpenProject={handleOpenProject}
-            />
-          )}
-          {currentView === 'workspace' && (
-            <WorkspaceView
-              projectId={activeProjectId}
-              onNavigate={handleNavigate}
-            />
-          )}
-          </Suspense>
-        </ToastProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <Suspense fallback={<p role="status">Loading workspace…</p>}>
+      {view === 'dashboard'
+        ? <DashboardView onNavigate={handleNavigate} onOpenProject={handleOpenProject} />
+        : <WorkspaceView projectId={activeProjectId} onNavigate={handleNavigate} />}
+    </Suspense>
   );
 }
 export default App;

@@ -7,7 +7,7 @@ import { useTheme } from '../context/ThemeContext';
 import { DEVELOPERS } from '../services/developers';
 
 export function LandingView({ onNavigate }) {
-  const { user } = useAuth();
+  const { user, pendingEmail } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
@@ -377,7 +377,7 @@ export function LandingView({ onNavigate }) {
       </footer>
 
       {/* Auth Modal */}
-      {authOpen && <AuthModal
+      {(authOpen || pendingEmail) && <AuthModal
         isOpen
         initialMode={authMode}
         onClose={() => setAuthOpen(false)}
