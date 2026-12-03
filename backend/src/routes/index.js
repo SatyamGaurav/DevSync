@@ -6,6 +6,7 @@ const requireAuth = require('../middleware/auth');
 
 router.get('/health', health);
 router.use(rateLimit(req => req.ip, 200, 60_000));
+router.use(require('./emailOtpRoutes'));
 router.use(requireAuth);
 router.use(require('./userRoutes'));
 router.use(require('./invitationRoutes'));

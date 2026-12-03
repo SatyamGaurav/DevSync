@@ -21,6 +21,7 @@ async function register(name) {
   });
   assert.equal(response.status, 200);
   const {idToken, localId} = await response.json();
+  await db.doc(`emailAccess/${localId}`).set({email: `${name}@example.test`});
   await db.doc(`users/${localId}`).set({displayName: name});
   return {token: idToken, uid: localId};
 }

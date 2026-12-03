@@ -112,3 +112,27 @@ The suite uses disposable accounts and projects. Before a release, verify the ex
 
 ## Architecture document
 See `docs/RotSac_MVC_Architecture.pdf` for topology, module inventory, REST API, Firestore schema, workflows, deployment and verification.
+
+### Email verification rollout
+
+Email/password sign-in requires an `emailAccess/{uid}` record matching the signed-in email.
+The API creates it after consuming a five-minute OTP in a Firestore transaction. Verified
+Google sign-in uses the verified Google identity in the Firebase token. The OTP verifier,
+rate buckets and access records are server-owned. No production setting is changed by the
+migration script unless explicitly run with `--apply`.
+
+For staging, verify a sender domain you already control in Resend and set
+`RESEND_API_KEY` (sending permission), `ROTSAC_OTP_FROM` (a sender at that domain),
+and `ROTSAC_OTP_SECRET` (an independent random secret of at least 32 bytes) on the
+staging backend. Keep these settings server-side. Test real delivery and entry with a
+dedicated inbox before promoting. The emulator suites intercept delivery locally.
+
+Before deploying the stricter API and rules to an existing installation, audit and
+migrate existing active password users with RotSac profiles. From `backend`, with
+the intended Firebase Admin environment selected and `ROTSAC_LEGACY_ACCOUNT_CUTOFF`
+set to the approved UTC cutover timestamp, run `node scripts/grant-existing-email-access.js`
+to report eligible accounts. After verifying the project and cutoff, rerun with
+`--apply`. Users created after that cutoff verify through OTP. Take a copy of the
+current Firestore rules and published deploy references before rollout. Configure
+Firestore TTL on `expiresAt` for `emailOtpChallenges` and `emailOtpRates` where supported.
+Expiration is enforced by the API even when Firestore TTL cleanup is disabled.
