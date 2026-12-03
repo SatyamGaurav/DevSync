@@ -2,7 +2,17 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/';
 const OUTPUT_LIMIT = 48_000;
 
 function runInWorker() {
-  self.onmessage = async ({ data: { language, code, stdin, pyodideUrl, outputLimit } }) => {
+  let pendingResolve = null;
+  self.onmessage = async ({ data }) => {
+    if (data && data.kind === 'stdin_data') {
+      if (pendingResolve) {
+        const resolve = pendingResolve;
+        pendingResolve = null;
+        resolve(typeof data.text === 'string' ? data.text.replace(/\r?\n$/, '') : null);
+      }
+      return;
+    }
+    const { language, code, stdin, pyodideUrl, outputLimit, interactive } = data || {};
     const post = self.postMessage.bind(self);
     const lines = stdin ? stdin.split(/\r?\n/) : [];
     if (lines.at(-1) === '' && stdin.endsWith('\n')) lines.pop();
@@ -18,6 +28,15 @@ function runInWorker() {
       remaining -= size;
       post({ kind, text });
     };
+    const requestStdin = (message = '') => {
+      if (lines.length > 0) return Promise.resolve(lines.shift() ?? null);
+      if (!interactive) return Promise.resolve(null);
+      if (message) output('stdout', String(message));
+      post({ kind: 'stdin_request', text: String(message || '') });
+      return new Promise(resolve => {
+        pendingResolve = resolve;
+      });
+    };
     try {
       if (language === 'python') {
         post({ kind: 'loading' });
@@ -28,7 +47,10 @@ function runInWorker() {
         python.setStderr({ batched: text => output('stderr', text) });
         await python.runPythonAsync(code);
       } else {
-        self.prompt = () => lines.shift() ?? null;
+        self.input = requestStdin;
+        self.prompt = interactive
+          ? requestStdin
+          : () => lines.shift() ?? null;
         const format = value => {
           if (typeof value === 'string') return value;
           try { return JSON.stringify(value, null, 2) ?? String(value); }
@@ -57,7 +79,10 @@ function startSandbox(workerSource) {
       URL.revokeObjectURL(url);
       worker.onmessage = ({ data: message }) => port.postMessage(message);
       worker.onerror = error => port.postMessage({ kind: 'error', text: error.message || 'Browser runtime failed.' });
-      port.onmessage = () => worker.terminate();
+      port.onmessage = ({ data: msg }) => {
+        if (msg === 'stop') worker.terminate();
+        else worker.postMessage(msg);
+      };
       worker.postMessage(data);
     } catch (error) {
       port.postMessage({ kind: 'error', text: error.message || 'Browser runtime failed.' });
@@ -67,7 +92,7 @@ function startSandbox(workerSource) {
 
 // The iframe has an opaque origin. Its worker cannot access RotSac storage or make requests
 // to RotSac or Firebase. Python can fetch only the pinned Pyodide distribution.
-export function runInBrowser({ language, code, stdin }, onMessage) {
+export function runInBrowser({ language, code, stdin, interactive = false }, onMessage) {
   const frame = document.createElement('iframe');
   frame.hidden = true;
   frame.setAttribute('sandbox', 'allow-scripts');
@@ -81,7 +106,7 @@ export function runInBrowser({ language, code, stdin }, onMessage) {
   const channel = new MessageChannel();
   let remaining = OUTPUT_LIMIT;
   channel.port1.onmessage = ({ data }) => {
-    if (!data || !['stdout', 'stderr', 'loading', 'done', 'error'].includes(data.kind)) return;
+    if (!data || !['stdout', 'stderr', 'loading', 'done', 'error', 'stdin_request'].includes(data.kind)) return;
     const text = typeof data.text === 'string' ? data.text : '';
     if (data.kind === 'stdout' || data.kind === 'stderr') {
       remaining -= text.length + 1;
@@ -89,14 +114,19 @@ export function runInBrowser({ language, code, stdin }, onMessage) {
     }
     onMessage({ kind: data.kind, text: text.slice(0, OUTPUT_LIMIT) });
   };
-  frame.onload = () => frame.contentWindow?.postMessage({ language, code, stdin, pyodideUrl, outputLimit: OUTPUT_LIMIT }, '*', [channel.port2]);
+  frame.onload = () => frame.contentWindow?.postMessage({ language, code, stdin, pyodideUrl, outputLimit: OUTPUT_LIMIT, interactive }, '*', [channel.port2]);
   document.body.append(frame);
 
-  const timer = setTimeout(() => onMessage({ kind: 'error', text: 'Execution timed out.' }), language === 'python' ? 45_000 : 10_000);
-  return () => {
+  const timeoutMs = interactive ? 120_000 : (language === 'python' ? 45_000 : 10_000);
+  const timer = setTimeout(() => onMessage({ kind: 'error', text: 'Execution timed out.' }), timeoutMs);
+  const dispose = () => {
     clearTimeout(timer);
     channel.port1.postMessage('stop');
     channel.port1.close();
     frame.remove();
   };
+  dispose.sendStdin = text => {
+    try { channel.port1.postMessage({ kind: 'stdin_data', text }); } catch {}
+  };
+  return dispose;
 }

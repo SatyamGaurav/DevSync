@@ -9,3 +9,4 @@ service-account.json
 !.env.example
 dist/
 .firebase/
+.rotsac-workspaces/
