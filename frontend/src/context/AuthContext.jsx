@@ -23,6 +23,21 @@ const AuthContext = createContext(null);
 
 const DEMO_STORAGE_KEY = 'rotsac-dev-user';
 
+async function canUseAccount(account) {
+  const {signInProvider, claims} = await account.getIdTokenResult();
+  if (signInProvider === 'google.com' && claims.email_verified === true) return true;
+  const access = await getDoc(doc(db, 'emailAccess', account.uid));
+  return Boolean(account.email && access.data()?.email === account.email);
+}
+
+async function initializeProfile(account) {
+  const userRef = doc(db, 'users', account.uid);
+  if ((await getDoc(userRef)).exists()) return;
+  const displayName = account.displayName || account.email?.split('@')[0] || 'Member';
+  await setDoc(userRef, {email: account.email, displayName, createdAt: serverTimestamp()});
+  await setDoc(doc(db, 'profiles', account.uid), {displayName, updatedAt: serverTimestamp()}, {merge: true});
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [memberId, setMemberId] = useState(null);
@@ -52,13 +67,16 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (isFirebaseConfigured && auth) {
       const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-        if (currentUser) {
-          setUser(currentUser);
-          await fetchMemberId(currentUser);
-        } else {
-          setUser(null);
-          setMemberId(null);
+        let authorized = false;
+        try {
+          authorized = currentUser ? await canUseAccount(currentUser) : false;
+        } catch {
+          // A failed access check must not unlock the workspace.
         }
+        if (auth.currentUser !== currentUser) return;
+        setUser(authorized ? currentUser : null);
+        if (authorized) await fetchMemberId(currentUser);
+        else setMemberId(null);
         setLoading(false);
       });
       return () => unsubscribe();
@@ -79,25 +97,8 @@ export function AuthProvider({ children }) {
   const login = async (email, password) => {
     if (isFirebaseConfigured && auth) {
       const res = await signInWithEmailAndPassword(auth, email, password);
-      if (db) {
-        try {
-          const userDoc = await getDoc(doc(db, 'users', res.user.uid));
-          if (!userDoc.exists()) {
-            const cleanName = res.user.displayName || email.split('@')[0] || 'Member';
-            await setDoc(doc(db, 'users', res.user.uid), {
-              email: res.user.email || email,
-              displayName: cleanName,
-              createdAt: serverTimestamp()
-            }, { merge: true });
-            await setDoc(doc(db, 'profiles', res.user.uid), {
-              displayName: cleanName,
-              updatedAt: serverTimestamp()
-            }, { merge: true });
-          }
-        } catch (docErr) {
-          console.warn('User document check/upsert warning:', docErr);
-        }
-      }
+      if (!await canUseAccount(res.user)) return {verificationRequired: true};
+      await initializeProfile(res.user);
       setUser(res.user);
       await fetchMemberId(res.user);
       return res.user;
@@ -121,25 +122,8 @@ export function AuthProvider({ children }) {
     const cleanName = displayName?.trim() || email.split('@')[0] || 'Creator';
     if (isFirebaseConfigured && auth) {
       const res = await createUserWithEmailAndPassword(auth, email, password);
-      try {
-        await updateProfile(res.user, { displayName: cleanName });
-        if (db) {
-          await setDoc(doc(db, 'users', res.user.uid), {
-            email: res.user.email || '',
-            displayName: cleanName,
-            createdAt: serverTimestamp()
-          }, { merge: true });
-          await setDoc(doc(db, 'profiles', res.user.uid), {
-            displayName: cleanName,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
-        }
-      } catch (err) {
-        console.warn('Non-fatal profile setup issue:', err);
-      }
-      setUser(res.user);
-      await fetchMemberId(res.user);
-      return res.user;
+      await updateProfile(res.user, {displayName: cleanName});
+      return {verificationRequired: true};
     } else {
       const demoUser = {
         uid: 'demo_' + Math.random().toString(36).slice(2, 10),
@@ -152,6 +136,18 @@ export function AuthProvider({ children }) {
       setMemberId(demoUser.memberId);
       return demoUser;
     }
+  };
+
+  const sendEmailCode = () => apiFetch('/api/email-verification/send', {method: 'POST', body: {}});
+
+  const verifyEmailCode = async code => {
+    const account = auth?.currentUser;
+    if (!account) throw new Error('Sign in again to verify your email.');
+    await apiFetch('/api/email-verification/verify', {method: 'POST', body: {code}});
+    if (auth.currentUser !== account || !await canUseAccount(account)) throw new Error('Sign in again to finish verification.');
+    await initializeProfile(account);
+    setUser(account);
+    await fetchMemberId(account);
   };
 
   const loginDirect = async (name = 'Creator', email = '') => {
@@ -282,6 +278,8 @@ export function AuthProvider({ children }) {
         isConfigured: isFirebaseConfigured,
         login,
         signup,
+        sendEmailCode,
+        verifyEmailCode,
         loginDirect,
         loginGoogle,
         logout,

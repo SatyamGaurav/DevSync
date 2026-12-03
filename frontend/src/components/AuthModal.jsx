@@ -3,10 +3,11 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
 export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }) {
-  const { login, signup, loginDirect, loginGoogle, resetPassword, isConfigured } = useAuth();
+  const { login, signup, sendEmailCode, verifyEmailCode, loginDirect, loginGoogle, resetPassword, isConfigured } = useAuth();
   const { toast } = useToast();
 
   const [mode, setMode] = useState(isConfigured && initialMode === 'direct' ? 'login' : initialMode); // 'login' | 'signup' | 'direct' | 'forgot'
+  const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -69,17 +70,45 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
     setStatus({ message: 'Connecting securely…', error: false });
 
     try {
+      if (mode === 'verify') {
+        await verifyEmailCode(code);
+        setCode('');
+        toast('Email verified.', 'success');
+        onClose();
+        onSuccess?.();
+        return;
+      }
+      const account = mode === 'login' ? await login(email, password) : await signup(email, password, name);
+      if (account?.verificationRequired) {
+        setMode('verify');
+        setPassword('');
+        setConfirmPassword('');
+        await sendEmailCode();
+        setStatus({message: 'A six-digit code was sent to your email.', error: false});
+        return;
+      }
       if (mode === 'login') {
-        await login(email, password);
         toast('Welcome back to RotSac.', 'success');
       } else {
-        await signup(email, password, name);
         toast('Your account was created successfully.', 'success');
       }
       onClose();
       onSuccess?.();
     } catch (err) {
       setStatus({ message: err.message, error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resend = async () => {
+    setBusy(true);
+    try {
+      await sendEmailCode();
+      setCode('');
+      setStatus({message: 'A new code was sent to your email.', error: false});
+    } catch (error) {
+      setStatus({message: error.message, error: true});
     } finally {
       setBusy(false);
     }
@@ -110,10 +139,10 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
         <div className="auth-dialog-head">
           <span className="auth-kicker">ROTSAC ACCOUNT ✳</span>
           <h2 className="auth-title">
-            {mode === 'login' ? 'Welcome back.' : mode === 'direct' ? 'Instant Access.' : mode === 'forgot' ? 'Reset password.' : 'Welcome to RotSac.'}
+            {mode === 'verify' ? 'Verify your email.' : mode === 'login' ? 'Welcome back.' : mode === 'direct' ? 'Instant Access.' : mode === 'forgot' ? 'Reset password.' : 'Welcome to RotSac.'}
           </h2>
           <p className="auth-subtitle">
-            {mode === 'login'
+            {mode === 'verify' ? `Enter the six-digit code sent to ${email.trim()}.` : mode === 'login'
               ? 'Sign in directly with your email and password.'
               : mode === 'direct'
               ? 'Jump directly into your workspace without Google OAuth or email passwords.'
@@ -123,7 +152,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
           </p>
         </div>
 
-        {mode !== 'forgot' && (
+        {mode !== 'verify' && mode !== 'forgot' && (
           <div className="auth-tabs" role="tablist">
             <button
               type="button"
@@ -149,7 +178,22 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
           </div>
         )}
 
-        {mode === 'direct' ? (
+        {mode === 'verify' ? (
+          <form onSubmit={handleSubmit} className="auth-form">
+            <label htmlFor="auth-otp">Verification code</label>
+            <input id="auth-otp" className="form-input" inputMode="numeric" autoComplete="one-time-code"
+              pattern="[0-9]{6}" maxLength={6} required value={code}
+              onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
+            {status.message && <p role={status.error ? 'alert' : 'status'}>{status.message}</p>}
+            <button className="dark-btn wide-btn" type="submit" disabled={busy || code.length !== 6}>Verify email</button>
+            <button className="soft-btn" type="button" disabled={busy} onClick={resend}>Resend code</button>
+            <button className="soft-btn" type="button" disabled={busy} onClick={() => {
+              setMode('login');
+              setCode('');
+              setStatus({message: '', error: false});
+            }}>Back to login</button>
+          </form>
+        ) : mode === 'direct' ? (
           <form onSubmit={handleDirectAccess} className="auth-form-body">
             <div className="form-group">
               <label className="field-label" htmlFor="auth-direct-name">Your Display Name</label>
