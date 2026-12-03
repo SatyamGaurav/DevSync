@@ -2,7 +2,7 @@ import {
   addDoc, collection, doc, getDoc, limit, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, where,
 } from 'firebase/firestore';
-import { db, nodeRef, projectRef } from './firebase';
+import { db, nodeRef } from './firebase';
 import { apiFetch } from './api';
 
 const reviews = projectId => collection(db, 'projects', projectId, 'reviews');
@@ -87,5 +87,3 @@ export function watchComparisonHistory(projectId, reviewId, onChange, onError) {
   const recent = query(comparisonRuns(projectId, reviewId), orderBy('createdAt', 'desc'), limit(10));
   return onSnapshot(recent, snapshot => onChange(snapshot.docs.map(item => ({id: item.id, ...item.data()}))), onError);
 }
-
-export const enableReviews = (projectId) => setDoc(projectRef(projectId), {reviewRequired: true}, {merge: true});

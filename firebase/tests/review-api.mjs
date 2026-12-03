@@ -28,7 +28,7 @@ async function register(name) {
 try {
   const [owner, editor, viewer, peer] = await Promise.all(['owner', 'editor', 'viewer', 'peer'].map(register));
   const project = db.doc('projects/api-test');
-  await project.set({ownerId: owner.uid, name: 'API test', reviewRequired: true});
+  await project.set({ownerId: owner.uid, name: 'API test'});
   await Promise.all([
     project.collection('members').doc(editor.uid).set({role: 'editor'}),
     project.collection('members').doc(viewer.uid).set({role: 'viewer'}),

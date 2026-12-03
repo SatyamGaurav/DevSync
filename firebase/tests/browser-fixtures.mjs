@@ -18,7 +18,7 @@ for (const [name, role] of [['owner', 'author'], ['editor', 'editor'], ['peer', 
   await db.doc(`users/${localId}`).set({displayName: name, email: `${name}@browser.test`, memberId: `${name}_123456`});
   if (role === 'author') {
     await project.set({
-      ownerId: localId, name: 'Browser review', description: '', status: 'active', language: 'javascript', reviewRequired: true
+      ownerId: localId, name: 'Browser review', description: '', status: 'active', language: 'javascript'
     });
     await project.collection('nodes').doc('main').set({
       type: 'file', parentId: 'root', trashed: false, name: 'main.js', language: 'javascript',

@@ -39,7 +39,14 @@ async def main():
 
         await editor.wait_for_function("document.querySelector('.CodeMirror').CodeMirror.getOption('readOnly') === false")
         await editor.evaluate('(value) => document.querySelector(".CodeMirror").CodeMirror.setValue(value)', MODIFIED)
-        await editor.get_by_role('button', name='Export for Review').click()
+        await editor.get_by_role('button', name='Save for Review').click()
+        form = editor.get_by_role('dialog', name='Export for Review')
+        await expect(form).to_be_visible()
+        assert await owner.locator('.CodeMirror').evaluate('(editor) => editor.CodeMirror.getValue()') == ORIGINAL
+        await form.get_by_role('button', name='Cancel').click()
+        await editor.evaluate("document.querySelector('.CodeMirror').CodeMirror.focus()")
+        await editor.keyboard.press('Control+s')
+        await expect(form).to_be_visible()
         await editor.get_by_label('Title').fill('Use addition')
         await editor.get_by_label('Standard input', exact=True).fill('10\n5\n')
         await editor.get_by_role('button', name='Submit for Review', exact=True).click()
@@ -78,7 +85,7 @@ async def main():
         await editor.get_by_role('button', name='Mark as read').click()
         await expect(editor.get_by_text('No unread notifications.')).to_be_visible()
         await browser.close()
-        print('PASS owner, two contributors and mobile viewer in separate browser contexts, real output comparison and merge')
+        print('PASS owner, two contributors and mobile viewer, Save and Ctrl+S open review, approved code changes only after merge')
 
 
 if __name__ == '__main__':

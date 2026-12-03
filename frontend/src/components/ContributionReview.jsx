@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
 import { niceDate, nodeRef, onSnapshot } from '../services/firebase';
-import { decideReview, enableReviews, watchMyReviews, watchProjectReviews, storeComparison, watchComparisonHistory } from '../services/reviews';
+import { decideReview, watchMyReviews, watchProjectReviews, storeComparison, watchComparisonHistory } from '../services/reviews';
 import { alignLines } from '../services/reviewDiff';
 
 function Diff({ before, after, beforeLabel, afterLabel, changesOnly }) {
@@ -214,18 +214,17 @@ function ReviewDetails({review, projectId, owner, onClose}) {
   </div>;
 }
 
-export function ContributionReview({projectId, uid, owner, enabled}) {
+export function ContributionReview({projectId, uid, owner}) {
   const [reviews, setReviews] = useState([]);
   const [selected, select] = useState(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
-  const [enabling, setEnabling] = useState(false);
   useEffect(() => {
-    if (!enabled || !uid) return;
+    if (!uid) return;
     const failed = failure => setError(failure.message);
     return owner ? watchProjectReviews(projectId, setReviews, failed)
       : watchMyReviews(projectId, uid, setReviews, failed);
-  }, [enabled, owner, projectId, uid]);
+  }, [owner, projectId, uid]);
   const pendingCount = reviews.filter(review => review.status === 'pending').length;
   const ordered = [...reviews].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
 
@@ -240,18 +239,8 @@ export function ContributionReview({projectId, uid, owner, enabled}) {
           <button type="button" className="dialog-x" aria-label="Close reviews" onClick={() => setOpen(false)}>×</button>
           <h2>{owner ? 'Review requests' : 'My contributions'}</h2>
           {error && <p role="alert">{error}</p>}
-          {!enabled && owner && <>
-            <p>Require approval so editors submit drafts and only the project owner edits approved files and folders.</p>
-            <button type="button" className="dark-btn" disabled={enabling} onClick={async () => {
-              setEnabling(true);
-              setError('');
-              try { await enableReviews(projectId); }
-              catch (failure) { setError(failure.message); }
-              finally { setEnabling(false); }
-            }}>Require owner approval</button>
-          </>}
-          {enabled && ordered.length === 0 && <p>No contributions to show.</p>}
-          {enabled && ordered.map(review => <p key={review.id}>
+          {ordered.length === 0 && <p>No contributions to show.</p>}
+          {ordered.map(review => <p key={review.id}>
             <button type="button" className="soft-btn" onClick={() => select(review)}>
               {review.filename} · {review.status.replaceAll('_', ' ')}
             </button>

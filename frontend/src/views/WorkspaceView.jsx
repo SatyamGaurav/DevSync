@@ -142,7 +142,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
   // Live Collaborative Cursors & Presence
   const [collabUsers, setCollabUsers] = useState([]);
   const [presenceError, setPresenceError] = useState('');
-  const [submissionOpen, setSubmissionOpen] = useState(false);
+  const [submission, setSubmission] = useState(null);
   const [loadedDraftId, setLoadedDraftId] = useState(null);
   const collabManagerRef = useRef(null);
   const selectedIdRef = useRef(selectedId);
@@ -250,7 +250,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
   const isAuthor = isFirebaseConfigured ? Boolean(user && project?.ownerId === user.uid) : myRole === 'author';
   const canEdit = isAuthor || myRole === 'editor';
-  const isDraftEditor = Boolean(isFirebaseConfigured && project?.reviewRequired && !isAuthor && myRole === 'editor');
+  const isDraftEditor = Boolean(isFirebaseConfigured && user && project && !isAuthor && myRole === 'editor');
   const canEditMain = canEdit && !isDraftEditor;
 
   const autosave = useMemo(() => new DraftAutosave(
@@ -555,15 +555,19 @@ export function WorkspaceView({ projectId, onNavigate }) {
     }
 
     if (isDraftEditor) {
-      try {
-        autosave.schedule(activeNode.id, {content: contentToSave, baseRevision: loadedRevision, baseContent: loadedContent});
-        await autosave.flush(activeNode.id);
-        toast('Draft saved.', 'success');
-      } catch (error) {
-        toast(error.message, 'error');
+      if (submission || activeNode.type !== 'file' || activeNode.trashed) return;
+      if (activeNode.revision !== loadedRevision || activeNode.content !== loadedContent) {
+        toast('The approved file changed. Update the draft base before submitting.', 'error');
+        return;
       }
+      if (contentToSave === loadedContent) {
+        toast('There are no changes to submit.', 'info');
+        return;
+      }
+      setSubmission({file: activeNode, before: loadedContent, after: contentToSave, baseRevision: loadedRevision});
       return;
     }
+    if (!canEditMain) return;
 
     const note = restoreContent !== undefined
       ? `Restored revision`
@@ -1252,13 +1256,21 @@ export function WorkspaceView({ projectId, onNavigate }) {
               )}
               {isDraftEditor && <ReviewNotifications uid={user.uid} />}
               {isFirebaseConfigured && project && (isAuthor || isDraftEditor) && (
-                <ContributionReview projectId={projectId} uid={user?.uid} owner={isAuthor} enabled={project.reviewRequired === true} />
+                <ContributionReview projectId={projectId} uid={user?.uid} owner={isAuthor} />
               )}
-              {submissionOpen && isDraftEditor && activeNode?.type === 'file' && (
-                <ReviewSubmission file={activeNode} before={loadedContent} after={editorContent}
-                  onClose={() => setSubmissionOpen(false)} onSubmit={async details => {
-                    await autosave.flush(activeNode.id);
-                    await submitReview(projectId, user.uid, activeNode.id, editorContent, loadedRevision, loadedContent, details);
+              {submission && isDraftEditor && (
+                <ReviewSubmission file={submission.file} before={submission.before} after={submission.after}
+                  onClose={() => setSubmission(null)} onSubmit={async details => {
+                    const {file, before, after, baseRevision} = submission;
+                    const draft = {content: after, baseRevision, baseContent: before};
+                    autosave.schedule(file.id, draft);
+                    await autosave.flush(file.id);
+                    if (file.id === selectedIdRef.current) {
+                      unsavedFiles.current.set(file.id, draft);
+                      setEditorContent(after);
+                      setIsDirty(true);
+                    }
+                    await submitReview(projectId, user.uid, file.id, after, baseRevision, before, details);
                     toast('Contribution submitted for owner review.', 'success');
                   }} />
               )}
@@ -1278,10 +1290,6 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     setIsSaving(false);
                   }
                 }}>Keep draft and update its base revision</button>
-              )}
-              {isDraftEditor && activeNode?.type === 'file' && (
-                <button type="button" className="compact-btn" disabled={!isDirty || isSaving || loadedRevision !== activeNode.revision}
-                  onClick={() => setSubmissionOpen(true)}>Export for Review</button>
               )}
               <button
                 type="button"
@@ -1331,10 +1339,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 type="button"
                 className="compact-btn primary-save"
                 onClick={() => handleSave()}
-                disabled={!canEdit || isSaving || !activeNode}
-                title="Save file and create a revision snapshot (Ctrl/Cmd + S)"
+                disabled={!canEdit || isSaving || !activeNode || (isDraftEditor && (!isDirty || loadedDraftId !== activeNode.id))}
+                title={isDraftEditor ? 'Open review submission (Ctrl/Cmd + S)' : 'Save approved file (Ctrl/Cmd + S)'}
               >
-                ◇ {isDraftEditor ? 'Save draft' : 'Save'} {isDirty && '●'}
+                ◇ {isDraftEditor ? 'Save for Review' : 'Save'} {isDirty && '●'}
               </button>
               <button
                 type="button"
@@ -1851,7 +1859,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     )}
                   </div>
 
-                  {canEdit && (
+                  {canEditMain && (
                     <div className="save-message">
                       <label className="field-label" htmlFor="snapshot-note">Snapshot note</label>
                       <input
@@ -2149,7 +2157,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   handleSave(content);
                 }}
               >
-                Restore as new revision ↗
+                {isDraftEditor ? 'Submit this revision for review ↗' : 'Restore as new revision ↗'}
               </button>
             )}
           </div>

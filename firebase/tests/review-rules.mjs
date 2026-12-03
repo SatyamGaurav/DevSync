@@ -38,13 +38,15 @@ try {
     await setDoc(doc(db, notice), {read: false, title: 'Test notice'});
   });
 
-  await assertSucceeds(updateDoc(doc(editor, node), {content: 'legacy', updatedBy: 'editor'}));
-  await assertFails(updateDoc(doc(editor, project), {reviewRequired: true}));
-  await assertSucceeds(updateDoc(doc(owner, project), {reviewRequired: true}));
-  await assertFails(updateDoc(doc(owner, project), {reviewRequired: false}));
   await assertFails(updateDoc(doc(editor, node), {content: 'unauthorized', updatedBy: 'editor'}));
+  await assertFails(updateDoc(doc(editor, node), {trashed: true, updatedBy: 'editor'}));
+  await assertFails(updateDoc(doc(editor, project), {reviewRequired: false}));
+  await assertSucceeds(updateDoc(doc(owner, node), {content: 'owner edit', updatedBy: 'owner'}));
+  await assertFails(setDoc(doc(editor, node + '/versions/unauthorized'), {
+    content: 'revision bypass', message: 'Unauthorized', revision: 2, createdAt: serverTimestamp(), createdBy: 'editor'
+  }));
 
-  const changed = {content: 'after', baseRevision: 1, baseContent: 'legacy', updatedAt: serverTimestamp()};
+  const changed = {content: 'after', baseRevision: 1, baseContent: 'owner edit', updatedAt: serverTimestamp()};
   await assertSucceeds(setDoc(doc(editor, draft), changed));
   await assertSucceeds(getDoc(doc(owner, draft)));
   await assertSucceeds(getDoc(doc(viewer, draft)));
@@ -55,14 +57,14 @@ try {
 
   const proposal = {
     fileId: 'main', filename: 'main.cpp', contributorId: 'editor',
-    baseRevision: 1, before: 'legacy', after: 'after', status: 'pending', createdAt: serverTimestamp()
+    baseRevision: 1, before: 'owner edit', after: 'after', status: 'pending', createdAt: serverTimestamp()
   };
   await assertFails(setDoc(doc(viewer, review), {...proposal, contributorId: 'viewer'}));
   await assertFails(setDoc(doc(editor, review), {...proposal, before: 'forged'}));
   await assertSucceeds(setDoc(doc(editor, review), proposal));
   await assertSucceeds(setDoc(doc(editor, draft), {...changed, content: 'edited after submission'}));
   assert.equal((await getDoc(doc(owner, review))).data().after, 'after');
-  assert.equal((await getDoc(doc(owner, node))).data().content, 'legacy');
+  assert.equal((await getDoc(doc(owner, node))).data().content, 'owner edit');
   await assertFails(getDoc(doc(peer, review)));
   await assertFails(updateDoc(doc(editor, review), {after: 'mutable'}));
   await assertFails(updateDoc(doc(owner, review), {status: 'approved'}));
@@ -90,7 +92,7 @@ try {
   await assertSucceeds(deleteDoc(doc(owner, project + '/members/viewer')));
   await assertFails(getDoc(doc(viewer, draft)));
   await assertFails(getDocs(collection(viewer, presence)));
-  console.log('PASS legacy editors, opt-in approval, shared draft isolation, immutable review, per-tab presence, notifications, and revocation');
+  console.log('PASS approval required for existing projects, owner direct save, shared draft isolation, immutable review, per-tab presence, notifications, and revocation');
 } finally {
   await env.cleanup();
 }

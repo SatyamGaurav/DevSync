@@ -84,7 +84,7 @@ Import the same Git repository. Root `netlify.toml` specifies base `frontend`, b
 
 ## Collaboration and owner approval
 
-The owner can enable approval from Reviews. Existing projects retain their editing permissions until activation. Contributors in a protected project draft edits to existing files and the owner manages the approved tree. The workspace autosaves each draft separately. Live Collaboration shows project members, active files and read-only draft previews. Presence uses a Firestore document per browser tab and hides a session after its heartbeat expires.
+Contributors draft edits to existing files in all projects. Save for Review and the editor save shortcut open the submission form. The owner manages the approved tree and can save directly or approve a contributor submission. The workspace autosaves each draft separately. Live Collaboration shows project members, active files and read-only draft previews. Presence uses a Firestore document per browser tab and hides a session after its heartbeat expires.
 
 | Firestore path | Purpose |
 | --- | --- |
