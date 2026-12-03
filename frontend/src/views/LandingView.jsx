@@ -377,12 +377,12 @@ export function LandingView({ onNavigate }) {
       </footer>
 
       {/* Auth Modal */}
-      <AuthModal
-        isOpen={authOpen}
+      {authOpen && <AuthModal
+        isOpen
         initialMode={authMode}
         onClose={() => setAuthOpen(false)}
         onSuccess={() => onNavigate('dashboard')}
-      />
+      />}
     </div>
   );
 }

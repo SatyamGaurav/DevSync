@@ -79,7 +79,7 @@ Import the same Git repository. Root `netlify.toml` specifies base `frontend`, b
 - Manually verify Google/email signup, member ID, project creation, rename, save/reload, delete/modal close, invitations with two accounts, role enforcement, revocation, presence and file revisions.
 - The hosted IDE runs JavaScript and Python in a fresh worker inside a sandboxed iframe. Python loads a pinned Pyodide WebAssembly distribution. HTML preview uses a separate iframe.
 - In the hosted IDE, Run code sends the active source buffer and standard input for C, C++, Java, Go, and Rust to Compiler Explorer’s public API. RotSac opts out of diagnostic source retention. Compiler Explorer has its own availability and [privacy policy](https://godbolt.org/#privacy). The hosted IDE runs single files with standard libraries. The Render API keeps its native execution route disabled in production.
-- Netlify Deploy Previews proxy authenticated API calls to the configured Render origin. Set the Firebase variables and VITE_API_BASE_URL in the preview build context. Google OAuth also requires an authorized Firebase domain.
+- Netlify Deploy Previews call the backend origin in `VITE_API_BASE_URL` directly. Set it to `https://devsync-mcm0.onrender.com` for RotSac in each applicable Netlify build context. On Render, include `https://rotsac-vgit.netlify.app` in `ALLOWED_ORIGINS` to allow that site and its numbered preview aliases and deploy permalinks. Google OAuth also requires an authorized Firebase domain.
 - Cloud collaboration uses saved-file synchronization and presence; not a CRDT or true concurrent keystroke editing. No security audit or live cloud integration test is implied by restructuring.
 
 ## Collaboration and owner approval

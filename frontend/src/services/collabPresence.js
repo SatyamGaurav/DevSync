@@ -1,3 +1,4 @@
+import {apiUrl} from './api';
 // RotSac Live Collaborative Presence & Cursor Tracking Engine
 // Supports multi-tier sync: BroadcastChannel (local tabs/windows) + SSE/HTTP (Node server) + Firestore (Cloud)
 
@@ -101,7 +102,7 @@ export class CollabPresenceManager {
     if (typeof window === 'undefined' || !window.EventSource) return;
     try {
       const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('rotsac-auth-token') || 'guest-dev-token') : 'guest-dev-token';
-      const sseUrl = `/api/projects/${encodeURIComponent(this.projectId)}/collab-stream?userId=${encodeURIComponent(this.userId)}&userName=${encodeURIComponent(this.userName)}&memberId=${encodeURIComponent(this.memberId)}&token=${encodeURIComponent(token)}`;
+      const sseUrl = apiUrl(`/api/projects/${encodeURIComponent(this.projectId)}/collab-stream?userId=${encodeURIComponent(this.userId)}&userName=${encodeURIComponent(this.userName)}&memberId=${encodeURIComponent(this.memberId)}&token=${encodeURIComponent(token)}`);
       this.eventSource = new EventSource(sseUrl);
 
       this.eventSource.onmessage = (e) => {
@@ -309,7 +310,7 @@ export class CollabPresenceManager {
 
     // Post to server SSE relay
     try {
-      if (!isFirebaseConfigured) fetch(`/api/projects/${encodeURIComponent(this.projectId)}/collab-event`, {
+      if (!isFirebaseConfigured) fetch(apiUrl(`/api/projects/${encodeURIComponent(this.projectId)}/collab-event`), {
         method: 'POST',
         headers: getCollabHeaders(this.memberId, this.userId),
         body: JSON.stringify(payload)
@@ -343,7 +344,7 @@ export class CollabPresenceManager {
 
     // 2. Server SSE relay (network)
     try {
-      if (!isFirebaseConfigured) fetch(`/api/projects/${encodeURIComponent(this.projectId)}/collab-event`, {
+      if (!isFirebaseConfigured) fetch(apiUrl(`/api/projects/${encodeURIComponent(this.projectId)}/collab-event`), {
         method: 'POST',
         headers: getCollabHeaders(this.memberId, this.userId),
         body: JSON.stringify(payload)
@@ -393,7 +394,7 @@ export class CollabPresenceManager {
     const leavePayload = { type: 'leave', userId: this.userId };
     try { this.channel?.postMessage(leavePayload); } catch {}
     try {
-      if (!isFirebaseConfigured) fetch(`/api/projects/${encodeURIComponent(this.projectId)}/collab-event`, {
+      if (!isFirebaseConfigured) fetch(apiUrl(`/api/projects/${encodeURIComponent(this.projectId)}/collab-event`), {
         method: 'POST',
         headers: getCollabHeaders(this.memberId, this.userId),
         body: JSON.stringify(leavePayload),

@@ -36,7 +36,10 @@ async def verify_signup(browser):
     await dialog.get_by_label('Email address').fill('browser-otp@example.test')
     await dialog.get_by_label('Password', exact=True).fill('example-password-321')
     await dialog.get_by_label('Confirm password', exact=True).fill('example-password-321')
-    await dialog.get_by_role('button', name=re.compile(r'^Direct Sign up')).click()
+    async with page.expect_response(lambda response: response.url == 'http://127.0.0.1:3000/api/email-verification/send'
+                                    and response.request.method == 'POST') as sent:
+        await dialog.get_by_role('button', name=re.compile(r'^Direct Sign up')).click()
+    assert (await sent.value).ok
     await expect(dialog.get_by_role('status')).to_contain_text('A six-digit code was sent')
     assert await page.evaluate("""async () => {
         const {apiFetch} = await import('/src/services/api.js');
@@ -47,14 +50,31 @@ async def verify_signup(browser):
     assert message['to'] == ['browser-otp@example.test']
     code = re.search(r'\b\d{6}\b', message['text']).group()
     await dialog.get_by_label('Verification code').fill(code)
-    await dialog.get_by_role('button', name='Verify email').click()
+    async with page.expect_response(lambda response: response.url == 'http://127.0.0.1:3000/api/email-verification/verify'
+                                    and response.request.method == 'POST') as verified:
+        await dialog.get_by_role('button', name='Verify email').click()
+    assert (await verified.value).ok
     await expect(dialog).to_have_count(0)
     assert await page.evaluate("""async () => {
         const {apiFetch} = await import('/src/services/api.js');
         return Boolean((await apiFetch('/api/me')).memberId);
     }""")
     await page.close()
-    print('PASS signup asks for OTP before workspace access and completes with the delivered test code')
+    returning = await browser.new_page()
+    await returning.goto(FRONTEND)
+    await returning.get_by_role('button', name='Log in', exact=True).first.click()
+    login = returning.get_by_role('dialog')
+    await login.get_by_label('Email address').fill('browser-otp@example.test')
+    await login.get_by_label('Password', exact=True).fill('example-password-321')
+    await expect(login.get_by_role('heading', name='Welcome back.')).to_be_visible()
+    await login.locator('button[type=submit]').click()
+    await expect(login).to_have_count(0)
+    assert await returning.evaluate('''async () => {
+        const {apiFetch} = await import('/src/services/api.js');
+        return Boolean((await apiFetch('/api/me')).memberId);
+    }''')
+    await returning.close()
+    print('PASS cross-origin signup, test OTP verification, and returning login')
 
 
 async def main():
