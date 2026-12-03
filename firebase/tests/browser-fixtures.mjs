@@ -20,11 +20,16 @@ for (const [name, role] of [['owner', 'author'], ['editor', 'editor'], ['peer', 
     await project.set({
       ownerId: localId, name: 'Browser review', description: '', status: 'active', language: 'javascript'
     });
-    await project.collection('nodes').doc('main').set({
-      type: 'file', parentId: 'root', trashed: false, name: 'main.js', language: 'javascript',
-      content: 'console.log(Number(prompt()) - Number(prompt()));', revision: 0, createdBy: localId, updatedBy: localId,
-      createdAt: new Date(), updatedAt: new Date()
-    });
+    const files = {
+      main: {name: 'main.js', content: 'console.log(Number(prompt()) - Number(prompt()));'},
+      second: {name: 'second.js', content: 'console.log("second file");'}
+    };
+    for (const [id, file] of Object.entries(files)) {
+      await project.collection('nodes').doc(id).set({
+        ...file, type: 'file', parentId: 'root', trashed: false, language: 'javascript', revision: 0,
+        createdBy: localId, updatedBy: localId, createdAt: new Date(), updatedAt: new Date()
+      });
+    }
   }
   await project.collection('members').doc(localId).set({userId: localId, role});
 }

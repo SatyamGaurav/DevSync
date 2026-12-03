@@ -3051,8 +3051,50 @@ body.theme-dark .collab-count-badge {
 .review-diff table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .review-diff td { width: 50%; padding: 3px 7px; vertical-align: top; }
 .review-diff td + td { border-left: 1px solid var(--line); }
-.review-diff td span { display: inline-block; width: 3em; color: var(--muted); }
+.review-diff .review-line-number { display: inline-block; width: 3em; color: var(--muted); }
 .review-diff code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-deletion { background: #f871712e; }
 .review-addition { background: #4ade8030; }
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.review-dialog > .review-close {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  float: right;
+  display: grid;
+  place-items: center;
+  background: var(--surface, white);
+}
+.review-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-metadata { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; }
+.review-metadata dt { font-size: .8rem; opacity: .75; }
+.review-metadata dd { margin: 0; }
+.review-output-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.review-output { border: 1px solid var(--line, #79877d); border-radius: 8px; padding: .75rem; }
+.review-output pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
+@media (max-width: 600px) {
+  .review-output-grid { grid-template-columns: 1fr; }
+}
+.action-icon { display: inline-block; flex: none; vertical-align: -.2em; }
+
+.review-dialog .cm-keyword, .review-dialog .cm-atom { color: #8652b1; }
+.review-dialog .cm-string { color: #256d42; }
+.review-dialog .cm-number { color: #995416; }
+.review-dialog .cm-comment { color: #5e6e65; }
+body.theme-dark .review-dialog .cm-keyword, body.theme-dark .review-dialog .cm-atom { color: #d8a7ff; }
+body.theme-dark .review-dialog .cm-string { color: #8bd5a5; }
+body.theme-dark .review-dialog .cm-number { color: #efbd78; }
+body.theme-dark .review-dialog .cm-comment { color: #a4afa8; }
+.review-dialog > form > * + * { margin-top: .75rem; }
+body.theme-dark .review-dialog > .review-close { background: #1b231e; }
+.review-diff-stacked { display: none; }
+@media (max-width: 600px) {
+  .review-dialog .review-diff-labels, .review-dialog .review-diff { display: none; }
+  .review-diff-stacked { display: grid; gap: .75rem; }
+  .review-diff-stacked section { min-width: 0; }
+  .review-diff-stacked ol { list-style: none; padding: 0; margin: .25rem 0 0; border: 1px solid var(--line); max-height: 14rem; overflow: auto; }
+  .review-diff-stacked li { display: flex; padding: .125rem .25rem; gap: .5rem; }
+  .review-diff-stacked .review-line-number { flex: 0 0 2rem; text-align: right; color: var(--muted); }
+  .review-diff-stacked code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+}

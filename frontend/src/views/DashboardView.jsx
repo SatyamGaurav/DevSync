@@ -1,3 +1,4 @@
+import {Icon} from '../components/Icon';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -853,7 +854,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                   setInviteModalOpen(true);
                 }}
               >
-                ✉ Invitations {receivedInvites.length > 0 && <span className="invite-badge">{receivedInvites.length}</span>}
+                <Icon name="mail" /> Invitations {receivedInvites.length > 0 && <span className="invite-badge">{receivedInvites.length}</span>}
               </button>
               <button
                 type="button"
@@ -910,7 +911,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                     type="button"
                     onClick={() => { resetWizard(); setCreateOpen(true); }}
                   >
-                    ＋ &nbsp; Create new project <span>↗</span>
+                    <Icon name="plus" /> Create new project <span>↗</span>
                   </button>
                   <button
                     className="text-action"
@@ -992,13 +993,13 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                           className="invite-accept"
                           onClick={() => handleInviteResponse(inv.projectId, 'accept')}
                         >
-                          Accept ✓
+                          <Icon name="check" /> Accept
                         </button>
                         <button
                           type="button"
                           onClick={() => handleInviteResponse(inv.projectId, 'decline')}
                         >
-                          Decline
+                          <Icon name="close" /> Decline
                         </button>
                       </div>
                     </div>
@@ -1073,7 +1074,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                       className="dark-btn"
                       onClick={() => { resetWizard(); setCreateOpen(true); }}
                     >
-                      ＋ Create your first project ↗
+                      <Icon name="plus" /> Create your first project ↗
                     </button>
                   )}
                 </div>
@@ -1099,7 +1100,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                               setInviteModalOpen(true);
                             }}
                           >
-                            ✉
+                            <Icon name="mail" />
                           </button>
                           <button
                             type="button"
@@ -1214,7 +1215,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                     </li>
                     <li>
                       <button type="button" onClick={() => { setInviteTab('send'); setInviteModalOpen(true); }}>
-                        ✉ Member Invitations
+                        <Icon name="mail" /> Member Invitations
                       </button>
                     </li>
                     <li>
@@ -1618,7 +1619,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
             >
               ×
             </button>
-            <div className="dialog-kicker">TEAM / COLLABORATION <span>✉</span></div>
+            <div className="dialog-kicker">TEAM / COLLABORATION <Icon name="mail" /></div>
             <h2>Project <em>Invitations.</em></h2>
 
             <div className="tabs" style={{ marginTop: 16, marginBottom: 20 }}>
@@ -1695,7 +1696,7 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                   style={{ marginTop: 22 }}
                   disabled={sendingInvite}
                 >
-                  {sendingInvite ? 'Sending invitation…' : 'Send Invitation ✉ ↗'}
+                  {sendingInvite ? 'Sending invitation…' : <><Icon name="mail" /> Send Invitation</>}
                 </button>
               </form>
             )}
@@ -1762,13 +1763,13 @@ export function DashboardView({ onNavigate, onOpenProject }) {
                             className="invite-accept"
                             onClick={() => handleInviteResponse(inv.projectId, 'accept')}
                           >
-                            Accept ✓
+                            <Icon name="check" /> Accept
                           </button>
                           <button
                             type="button"
                             onClick={() => handleInviteResponse(inv.projectId, 'decline')}
                           >
-                            Decline
+                            <Icon name="close" /> Decline
                           </button>
                         </div>
                       </div>

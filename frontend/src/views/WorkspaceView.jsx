@@ -1,3 +1,4 @@
+import {Icon} from '../components/Icon';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -1210,53 +1211,17 @@ export function WorkspaceView({ projectId, onNavigate }) {
               </div>
               <span className="pill">{project?.status?.toUpperCase() || 'ACTIVE'}</span>
 
-              {/* Live Collaborators Presence Stack */}
-              <div
-                className="collab-presence-bar"
-                title={`${collabUsers.length + 1} active in this workspace`}
-              >
-                <span className="collab-count-dot" />
-                <div className="collab-avatar-stack">
-                  {/* Current User */}
-                  <span
-                    className="collab-avatar-pill"
-                    style={{ backgroundColor: collabManagerRef.current?.color?.hex || '#3b82f6', borderColor: '#121212' }}
-                    title={`You (${user?.displayName || effectiveMemberId || 'You'})`}
-                  >
-                    {initials(user?.displayName || effectiveMemberId || 'You')}
-                  </span>
-                  {/* Remote Collaborators */}
-                  {collabUsers.slice(0, 4).map(u => (
-                    <span
-                      key={u.userId}
-                      className="collab-avatar-pill"
-                      style={{ backgroundColor: u.color?.hex || '#10b981', borderColor: '#121212' }}
-                      title={`${u.userName || u.memberId} · ${u.filename ? `editing ${u.filename}` : 'viewing'} ${u.cursor ? `(line ${u.cursor.line + 1})` : ''} · Click to jump`}
-                      onClick={() => {
-                        if (u.fileId && u.fileId !== selectedId) {
-                          const target = nodes.find(n => n.id === u.fileId);
-                          if (target) handleSelectNode(target);
-                        }
-                      }}
-                    >
-                      {initials(u.userName || u.memberId || 'RS')}
-                    </span>
-                  ))}
-                </div>
-                <span className="collab-count-badge">
-                  {collabUsers.length > 0 ? `${collabUsers.length + 1} online` : '1 online'}
-                </span>
-              </div>
-            </div>
-
-            <div className="project-toolbar">
               {isFirebaseConfigured && project && user && (
                 <LiveCollaboration projectId={projectId} members={members} identities={memberIdentities}
                   sessions={collabUsers} nodes={nodes} uid={user.uid} error={presenceError} onOpen={loadTeamMembers} />
               )}
+            </div>
+
+            <div className="project-toolbar">
               {isDraftEditor && <ReviewNotifications uid={user.uid} />}
               {isFirebaseConfigured && project && (isAuthor || isDraftEditor) && (
-                <ContributionReview projectId={projectId} uid={user?.uid} owner={isAuthor} />
+                <ContributionReview projectId={projectId} projectName={project.name} uid={user?.uid} owner={isAuthor}
+                  identities={memberIdentities} onOpen={loadTeamMembers} />
               )}
               {submission && isDraftEditor && (
                 <ReviewSubmission file={submission.file} before={submission.before} after={submission.after}
@@ -1314,7 +1279,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   setFileModalOpen(true);
                 }}
               >
-                ＋ File
+                <Icon name="file" /> File
               </button>
               <button
                 type="button"
@@ -1324,7 +1289,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                   setRightPaneOpen(true);
                 }}
               >
-                ◎ Team
+                <Icon name="members" /> Team
               </button>
               <button
                 type="button"
@@ -1342,7 +1307,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                 disabled={!canEdit || isSaving || !activeNode || (isDraftEditor && (!isDirty || loadedDraftId !== activeNode.id))}
                 title={isDraftEditor ? 'Open review submission (Ctrl/Cmd + S)' : 'Save approved file (Ctrl/Cmd + S)'}
               >
-                ◇ {isDraftEditor ? 'Save for Review' : 'Save'} {isDirty && '●'}
+                <Icon name="save" /> {isDraftEditor ? 'Save for Review' : 'Save'} {isDirty && '●'}
               </button>
               <button
                 type="button"
@@ -1381,7 +1346,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       setFileModalOpen(true);
                     }}
                   >
-                    ⊞
+                    <Icon name="folder" />
                   </button>
                   <button
                     type="button"
@@ -1394,7 +1359,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       setFileModalOpen(true);
                     }}
                   >
-                    ＋
+                    <Icon name="plus" />
                   </button>
                 </div>
               </div>
@@ -1438,7 +1403,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       setFileModalOpen(true);
                     }}
                   >
-                    ✎ Rename
+                    <Icon name="rename" /> Rename
                   </button>
                   <button
                     type="button"
@@ -1449,7 +1414,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       if (nodeToTrash) handleTrashToggle(nodeToTrash, true);
                     }}
                   >
-                    ⌫ Trash
+                    <Icon name="trash" /> Trash
                   </button>
                 </div>
               </div>
@@ -1496,7 +1461,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                       setFileModalOpen(true);
                     }}
                   >
-                    ＋
+                    <Icon name="plus" />
                   </button>
                   <span className="tab-more" title="More Options">···</span>
                 </div>
