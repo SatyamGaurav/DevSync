@@ -23,6 +23,13 @@ async function requireAuth(req, res, next) {
   }
   try {
     req.user = await admin.auth().verifyIdToken(token, true);
+    const verifiedGoogle = req.user.firebase?.sign_in_provider === 'google.com' && req.user.email_verified === true;
+    if (!verifiedGoogle) {
+      const grant = await db.doc(`emailAccess/${req.user.uid}`).get();
+      if (!req.user.email || grant.data()?.email !== req.user.email) {
+        return res.status(403).json({error: 'Verify your email to use RotSac.'});
+      }
+    }
     const account = await db.doc(`users/${req.user.uid}`).get();
     if (!account.exists) return res.status(403).json({error: 'Complete RotSac signup before using the backend.'});
     next();

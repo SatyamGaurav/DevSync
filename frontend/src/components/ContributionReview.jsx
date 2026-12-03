@@ -3,12 +3,27 @@ import {createPortal} from 'react-dom';
 import {ReviewDialog} from './ReviewDialog';
 import {getEditorMode} from './CodeEditor';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
-import { nodeRef, onSnapshot } from '../services/firebase';
+import { initials, nodeRef, onSnapshot } from '../services/firebase';
 import { decideReview, watchMyReviews, watchProjectReviews, storeComparison, watchComparisonHistory } from '../services/reviews';
 import { alignLines } from '../services/reviewDiff';
+import '../styles/reviewDashboard.css';
 
 const comparisonCache = new Map();
 const statusLabels = {pending: 'Pending Review', approved: 'Approved', rejected: 'Rejected', changes_requested: 'Changes Requested'};
+
+const filters = [['all', 'All Reviews'], ['pending', 'Pending'], ['approved', 'Approved'],
+  ['changes_requested', 'Changes Requested'], ['rejected', 'Rejected']];
+
+function StatusBadge({status}) {
+  return <span className="rd-badge" data-status={status}>{statusLabels[status] || status}</span>;
+}
+
+function ReviewPerson({name}) {
+  return <span className="rd-person"><span className="rd-avatar" aria-hidden="true">{initials(name)}</span>{name}</span>;
+}
+
+const dateLabel = value => value?.toDate?.().toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) || 'Just now';
+const timeValue = value => value?.toMillis?.() ?? (value?.seconds || 0) * 1000;
 
 function highlightLines(source, filename, maxLine) {
   const cm = window.CodeMirror;
@@ -208,18 +223,20 @@ function ReviewDetails({review, projectId, projectName, contributorName, owner, 
     onClose();
   }
 
-  return <ReviewDialog label="Review contribution" onClose={close}>
-      <h2>{review.title || review.filename}</h2>
-      {review.description && <p className="review-description">{review.description}</p>}
-      <dl className="review-metadata">
-        <div><dt>Contributor</dt><dd>{contributorName}</dd></div>
-        <div><dt>Project</dt><dd>{projectName}</dd></div>
-        <div><dt>File</dt><dd>{review.filename}</dd></div>
-        <div><dt>Submitted</dt><dd>{review.createdAt?.toDate?.().toLocaleString() || 'Just now'}</dd></div>
-        <div><dt>Status</dt><dd>{statusLabels[review.status] || review.status}</dd></div>
-      </dl>
+  return <ReviewDialog label="Review contribution" className="rd-dashboard rd-detail" onClose={close}>
+      <header className="rd-header">
+        <button type="button" className="soft-btn rd-back" onClick={close}>Back to reviews</button>
+        <div className="rd-title-row"><h2>{review.title || review.filename}</h2><StatusBadge status={review.status} /></div>
+        <div className="rd-byline"><ReviewPerson name={contributorName} /><span>{projectName}</span></div>
+        <dl className="rd-facts">
+          <div><dt>File</dt><dd><code>{review.filename}</code></dd></div>
+          <div><dt>Submitted</dt><dd>{dateLabel(review.createdAt)}</dd></div>
+          {review.reviewedAt && <div><dt>Decision date</dt><dd>{dateLabel(review.reviewedAt)}</dd></div>}
+        </dl>
+        {review.description && <p className="review-description">{review.description}</p>}
+      </header>
       {owner && <>
-      <label><input type="checkbox" checked={changesOnly} onChange={e => setChangesOnly(e.target.checked)} /> Changed lines only</label>
+      <div className="rd-section-heading"><h3>Code comparison</h3><label><input type="checkbox" checked={changesOnly} onChange={e => setChangesOnly(e.target.checked)} /> Changed lines only</label></div>
       <Diff filename={review.filename} before={review.before} after={review.after} changesOnly={changesOnly} beforeLabel={`Previous Code · submission base r${review.baseRevision}`} afterLabel="Modified Code" />
       {hasConflict && <>
         <p role="alert">The approved file has changed since submission. Request changes before merging.</p>
@@ -227,18 +244,23 @@ function ReviewDetails({review, projectId, projectName, contributorName, owner, 
           beforeLabel={`Current approved code · revision ${currentFile.revision}`} afterLabel="Modified Code"
           changesOnly={changesOnly} />}
       </>}
-      {busy && <p role="status">Comparing program outputs…</p>}
-      {!executable && <p>Automatic output comparison is unavailable for this file type.</p>}
-      {comparison && <div className="review-output-grid">
-        {[[outputLabel('Previous Code Output', comparison.previous), comparison.previous], [outputLabel('Modified Code Output', comparison.proposed), comparison.proposed]].map(([label, result]) =>
-          <section key={label} className="review-output"><h3>{label}</h3>
-            {result && <><h4>Standard output</h4><pre>{result.stdout || '(empty)'}</pre>
-            {result.stderr && <><h4>Standard error</h4><pre>{result.stderr}</pre></>}
-            {result.compileOutput && <><h4>Compiler diagnostics</h4><pre>{result.compileOutput}</pre></>}</>}
-          </section>
-        )}
-      </div>}
-      {executable && <details><summary>Execution settings and rerun</summary>
+      <section className="rd-results">
+        <h3>Output comparison</h3>
+        <div className="review-output-grid">
+          {[[ 'Previous', comparison?.previous ], [ 'Modified', comparison?.proposed ]].map(([side, result]) =>
+            <section key={side} className="review-output">
+              <header><h4>{side} Output</h4>{result && <p>{outputLabel(side + ' Code Output', result)}</p>}</header>
+              {result ? <div className="rd-output-content"><h5>Standard output</h5><pre>{result.stdout || '(empty)'}</pre>
+                {result.stderr && <><h5>Standard error</h5><pre>{result.stderr}</pre></>}
+                {result.compileOutput && <><h5>Compiler diagnostics</h5><pre>{result.compileOutput}</pre></>}
+              </div> : <p className="rd-output-placeholder" role={busy ? 'status' : undefined}>
+                {busy ? 'Comparing program outputs…' : executable ? 'No output recorded for this test case.' : 'Execution is unavailable for this file type.'}
+              </p>}
+            </section>
+          )}
+        </div>
+      </section>
+      {executable && <details className="rd-settings"><summary>Execution settings and rerun</summary>
         <p>{['javascript', 'python'].includes(detectLanguage(review.filename)) ? 'Runs in an isolated browser worker.' : 'Runs with the configured Compiler Explorer runtime, subject to provider availability and time limits.'}</p>
         <div className="review-actions">
           <label htmlFor="review-test-case">Test case</label>
@@ -277,9 +299,9 @@ function ReviewDetails({review, projectId, projectName, contributorName, owner, 
         </div>
       </details>}
       </>}
-      {review.comment && <section><h3>Owner feedback</h3><p className="review-description">{review.comment}</p></section>}
+      {review.comment && <section className="rd-feedback"><h3>Owner feedback</h3><p className="review-description">{review.comment}</p></section>}
       {error && <p role="alert">{error}</p>}
-      {owner && review.status === 'pending' && <>
+      {owner && review.status === 'pending' && <section className="rd-decision">
         <h3>Owner Review Decision</h3>
         <label htmlFor="review-comment">Review feedback / reason</label>
         <textarea id="review-comment" className="form-input" disabled={deciding} value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} />
@@ -288,7 +310,7 @@ function ReviewDetails({review, projectId, projectName, contributorName, owner, 
           <button type="button" className="soft-btn" disabled={busy || deciding || !comment.trim()} onClick={() => decide('changes_requested')}>Request Changes</button>
           <button type="button" className="soft-btn danger-btn" disabled={busy || deciding || !comment.trim()} onClick={() => decide('rejected')}>Reject</button>
         </div>
-      </>}
+      </section>}
   </ReviewDialog>;
 }
 
@@ -297,30 +319,60 @@ export function ContributionReview({projectId, projectName, uid, owner, identiti
   const [selected, select] = useState(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!uid) return;
-    const failed = failure => setError(failure.message);
-    return owner ? watchProjectReviews(projectId, setReviews, failed)
-      : watchMyReviews(projectId, uid, setReviews, failed);
+    setLoading(true);
+    setError('');
+    const received = items => { setReviews(items); setLoading(false); };
+    const failed = failure => { setError(failure.message); setLoading(false); };
+    return owner ? watchProjectReviews(projectId, received, failed)
+      : watchMyReviews(projectId, uid, received, failed);
   }, [owner, projectId, uid]);
-  const pendingCount = reviews.filter(review => review.status === 'pending').length;
-  const ordered = [...reviews].sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  const [status, setStatus] = useState('all');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('newest');
+  const nameFor = review => identities.find(item => item.uid === review.contributorId)?.displayName || review.contributorId;
+  const counts = {all: reviews.length};
+  for (const review of reviews) counts[review.status] = (counts[review.status] || 0) + 1;
+  const needle = search.trim().toLocaleLowerCase();
+  const ordered = reviews.filter(review => (status === 'all' || review.status === status) &&
+    [review.title, review.filename, nameFor(review)].some(value => value?.toLocaleLowerCase().includes(needle)))
+    .sort((a, b) => (timeValue(b.createdAt) - timeValue(a.createdAt)) * (sort === 'newest' ? 1 : -1));
+  const active = reviews.find(item => item.id === selected?.id) || selected;
 
   return <>
     <button type="button" className="compact-btn" onClick={() => {select(null); setOpen(true); onOpen();}}>
-      Reviews{owner && pendingCount > 0 ? ` (${pendingCount})` : ''}
+      Reviews{owner && counts.pending ? ` (${counts.pending})` : ''}
     </button>
-    {open && createPortal(selected ?
-      <ReviewDetails key={selected.id} review={reviews.find(item => item.id === selected.id) || selected} projectId={projectId} projectName={projectName} contributorName={identities.find(item => item.uid === selected.contributorId)?.displayName || selected.contributorId} owner={owner} onClose={() => select(null)} /> :
-      <ReviewDialog label="Contributions" onClose={() => setOpen(false)}>
-          <h2>{owner ? 'Review requests' : 'My contributions'}</h2>
-          {error && <p role="alert">{error}</p>}
-          {ordered.length === 0 && <p>No contributions to show.</p>}
-          {ordered.map(review => <p key={review.id}>
-            <button type="button" className="soft-btn" onClick={() => select(review)}>
-              {review.title || review.filename} · {statusLabels[review.status] || review.status}
-            </button>
-          </p>)}
+    {open && createPortal(active ?
+      <ReviewDetails key={active.id} review={active} projectId={projectId} projectName={projectName}
+        contributorName={nameFor(active)} owner={owner} onClose={() => select(null)} /> :
+      <ReviewDialog label="Contributions" className="rd-dashboard rd-list" onClose={() => setOpen(false)}>
+        <header className="rd-header"><h2>{owner ? 'Review requests' : 'My contributions'}</h2><p>{projectName}</p></header>
+        <nav className="rd-filters" aria-label="Review status">
+          {filters.map(([key, label]) => <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)}>
+            {label} <span>{counts[key] || 0}</span>
+          </button>)}
+        </nav>
+        <div className="rd-toolbar">
+          <label>Search reviews<input className="form-input" type="search" placeholder="Title, contributor, or filename" value={search} onChange={event => setSearch(event.target.value)} /></label>
+          <label>Sort by<select className="form-input" value={sort} onChange={event => setSort(event.target.value)}>
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select></label>
+        </div>
+        {error && <p role="alert" className="rd-empty">{error}</p>}
+        {loading && <p role="status" className="rd-empty">Loading reviews…</p>}
+        {!error && !loading && !ordered.length && <p className="rd-empty">{reviews.length ? 'No reviews match your filters.' : 'No reviews have been submitted yet.'}</p>}
+        <div className="rd-cards">
+          {ordered.map(review => <article className="rd-card" key={review.id}>
+            <div className="rd-title-row"><h3>{review.title || review.filename}</h3><StatusBadge status={review.status} /></div>
+            <div className="rd-byline"><ReviewPerson name={nameFor(review)} /><code>{review.filename}</code><span>{dateLabel(review.createdAt)}</span></div>
+            {review.description && <p className="rd-preview">{review.description}</p>}
+            {!owner && review.reviewedAt && <p className="rd-reviewed">Decided {dateLabel(review.reviewedAt)}</p>}
+            <button type="button" className="soft-btn" aria-label={`Open review: ${review.title || review.filename} · ${statusLabels[review.status] || review.status}`} onClick={() => select(review)}>Open review</button>
+          </article>)}
+        </div>
       </ReviewDialog>, document.body)}
   </>;
 }

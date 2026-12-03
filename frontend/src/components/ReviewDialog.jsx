@@ -1,6 +1,6 @@
 import React, {useEffect, useRef} from 'react';
 
-export function ReviewDialog({label, onClose, children}) {
+export function ReviewDialog({label, onClose, children, className = ''}) {
   const closeButton = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -16,7 +16,7 @@ export function ReviewDialog({label, onClose, children}) {
   return <div className="modal-backdrop" onClick={event => {
     if (event.target === event.currentTarget) onClose();
   }}>
-    <section className="app-dialog review-dialog" role="dialog" aria-modal="true" aria-label={label}
+    <section className={`app-dialog review-dialog ${className}`} role="dialog" aria-modal="true" aria-label={label}
       onKeyDown={event => {
         if (event.key === 'Tab') {
           const controls = Array.from(event.currentTarget.querySelectorAll(

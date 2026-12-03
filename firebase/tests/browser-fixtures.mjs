@@ -15,6 +15,7 @@ for (const [name, role] of [['owner', 'author'], ['editor', 'editor'], ['peer', 
   });
   assert.equal(response.status, 200);
   const {localId} = await response.json();
+  await db.doc(`emailAccess/${localId}`).set({email: `${name}@browser.test`});
   await db.doc(`users/${localId}`).set({displayName: name, email: `${name}@browser.test`, memberId: `${name}_123456`});
   if (role === 'author') {
     await project.set({
@@ -32,5 +33,16 @@ for (const [name, role] of [['owner', 'author'], ['editor', 'editor'], ['peer', 
     }
   }
   await project.collection('members').doc(localId).set({userId: localId, role});
+  if (name === 'editor') {
+    await project.collection('reviews').doc('large-diff').set({
+      title: 'Large diff fixture', contributorId: localId, fileId: 'second',
+      filename: 'second.js', status: 'changes_requested', baseRevision: 0,
+      description: 'A long review description. '.repeat(80),
+      before: Array.from({length: 610}, (_, i) => `const old${i} = ${i};`).join('\n'),
+      after: Array.from({length: 610}, (_, i) => `const next${i} = ${i};`).join('\n'),
+      createdAt: new Date(2025, 0, 1), reviewedAt: new Date(2025, 0, 2),
+      comment: 'Please add a test.'
+    });
+  }
 }
 await db.terminate();
