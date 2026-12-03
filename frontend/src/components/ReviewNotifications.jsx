@@ -1,3 +1,4 @@
+import {Icon} from './Icon';
 import React, {useEffect, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {niceDate} from '../services/firebase';
@@ -11,7 +12,7 @@ export function ReviewNotifications({uid}) {
 
   return <>
     <button type="button" className="compact-btn" onClick={() => setOpen(true)}>
-      Notifications{notices.length ? ` (${notices.length})` : ''}
+      <Icon name="bell" /> Notifications{notices.length ? ` (${notices.length})` : ''}
     </button>
     {open && createPortal(<div className="modal-backdrop">
       <section className="app-dialog review-dialog" role="dialog" aria-modal="true" aria-label="Review Notifications">

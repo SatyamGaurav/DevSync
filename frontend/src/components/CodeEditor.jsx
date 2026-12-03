@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useCallback } from 'react';
 
-function getEditorMode(filename) {
+export function getEditorMode(filename) {
   const ext = (filename || '').split('.').pop().toLowerCase();
   const map = {
     js: 'javascript',
@@ -48,7 +48,8 @@ export function CodeEditor({
   onRun,
   onMetaChange,
   onCursorActivity,
-  remoteUsers = []
+  remoteUsers = [],
+  followCursor = false
 }) {
   const textareaRef = useRef(null);
   const cmRef = useRef(null);
@@ -245,6 +246,7 @@ export function CodeEditor({
         }
       }
 
+      if (followCursor) cm.scrollIntoView(pos, 32);
       markersRef.current.set(rUser.userId, { bookmark, selectionMark, el: cursorEl });
     }
 
@@ -256,7 +258,7 @@ export function CodeEditor({
         markersRef.current.delete(uid);
       }
     }
-  }, [remoteUsers, fileId, filename]);
+  }, [remoteUsers, fileId, filename, followCursor]);
 
   return (
     <div
