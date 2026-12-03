@@ -10,6 +10,7 @@ router.use(requireAuth);
 router.use(require('./userRoutes'));
 router.use(require('./invitationRoutes'));
 router.use(require('./projectRoutes'));
+router.use(require('./reviewRoutes'));
 router.use(require('./executionRoutes'));
 router.use(require('./collaborationRoutes'));
 

@@ -6,8 +6,8 @@ const COMPILERS = new Map([
   ['rust', 'r1850']
 ]);
 
-export function usesPublicCompiler(language) {
-  return import.meta.env.PROD && COMPILERS.has(language);
+export function usesPublicCompiler(language, isolatedOnly = false) {
+  return (isolatedOnly || import.meta.env.PROD) && COMPILERS.has(language);
 }
 
 function outputLines(lines) {

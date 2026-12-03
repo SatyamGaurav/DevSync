@@ -3005,15 +3005,23 @@ body.theme-dark .collab-count-badge {
 }
 
 
+.project-page .app-topbar .topbar-left {
+  flex: 1 1 230px;
+  overflow: hidden;
+}
+
+.project-page .project-toolbar {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.project-page .project-toolbar > * {
+  flex-shrink: 0;
+}
+
 @media (max-width: 680px) {
   .project-page .project-toolbar {
-    min-width: 0;
-    overflow-x: auto;
     flex: 1;
-  }
-
-  .project-page .project-toolbar > * {
-    flex-shrink: 0;
   }
 
   .project-page .app-topbar .topbar-left {
@@ -3030,3 +3038,21 @@ body.theme-dark .collab-count-badge {
     grid-template-rows: minmax(70px, 1fr) minmax(75px, 1fr);
   }
 }
+
+.review-dialog {
+  width: min(960px, calc(100% - 24px));
+  max-height: 90dvh;
+  overflow: auto;
+}
+
+.review-dialog > * + * { margin-top: 12px; }
+.review-diff-labels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.review-diff { max-height: 280px; overflow: auto; border: 1px solid var(--line); }
+.review-diff table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.review-diff td { width: 50%; padding: 3px 7px; vertical-align: top; }
+.review-diff td + td { border-left: 1px solid var(--line); }
+.review-diff td span { display: inline-block; width: 3em; color: var(--muted); }
+.review-diff code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-deletion { background: #f871712e; }
+.review-addition { background: #4ade8030; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px; }

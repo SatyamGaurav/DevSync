@@ -1,10 +1,11 @@
 import asyncio
+import os
 from pathlib import Path
 from playwright.async_api import async_playwright
 BASE=Path(__file__).resolve().parents[1] / 'public'
 async def main():
   async with async_playwright() as p:
-    browser=await p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+    browser=await p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH', '/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
     page=await browser.new_page(viewport={'width':1100,'height':700})
     errs=[];page.on('pageerror',lambda e: errs.append(str(e)))
     await page.set_content('<html><head><style>.CodeMirror {height:300px;width:900px}</style></head><body><textarea id="code"></textarea></body></html>')

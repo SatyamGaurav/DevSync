@@ -25,7 +25,7 @@ backend/src/
   utils/             Recursive syntax checker
 ```
 
-Request path: `/api` -> routes and shared middleware -> controller -> services/models or Firestore -> JSON/SSE response. React continues to own all page views. Some existing Firestore operations remain in controllers to preserve their behavior. All API paths, Firebase rules and deployment settings are unchanged. `backend/tests/api_smoke.test.js` starts a separate credential-free API process to exercise HTTP routing and local project CRUD; run it with installed dependencies using `node --test tests/api_smoke.test.js` from backend. The 15 existing selected unit/model tests passed; HTTP smoke testing could not run in the packaging environment because dependencies are unavailable offline and Node 22 is installed instead of Node 24.12+.
+Request path: /api → verified identity → feature route → controller → service → Firestore or JSON/SSE.
 
 ## 1. Migrate your existing Firebase setup
 Use your existing Firebase project (e.g. rotsac-39634). Copy your old `.env.local` into `frontend/.env.local`, and old `.env` plus `service-account.json` into `backend/`. Keep private credentials out of Git and the frontend. If starting from scratch, copy each folder's `.env.example` to its corresponding file. Enable Email/Password and Google in Firebase Authentication and add localhost and the eventual Netlify domain to Authorized domains. Use the existing Cloud Firestore database. If you have not already published the latest fixed rules, review and publish `firebase/firestore.rules` in the console; do not replace with test-mode rules. No database migration is required by the folder restructure.
@@ -81,7 +81,34 @@ Import the same Git repository. Root `netlify.toml` specifies base `frontend`, b
 - In the hosted IDE, Run code sends the active source buffer and standard input for C, C++, Java, Go, and Rust to Compiler Explorer’s public API. RotSac opts out of diagnostic source retention. Compiler Explorer has its own availability and [privacy policy](https://godbolt.org/#privacy). The hosted IDE runs single files with standard libraries. The Render API keeps its native execution route disabled in production.
 - Netlify Deploy Previews proxy authenticated API calls to the configured Render origin. Set the Firebase variables and VITE_API_BASE_URL in the preview build context. Google OAuth also requires an authorized Firebase domain.
 - Cloud collaboration uses saved-file synchronization and presence; not a CRDT or true concurrent keystroke editing. No security audit or live cloud integration test is implied by restructuring.
-- Package lockfiles were regenerated offline from the supplied lockfile. The packaging environment uses Node 22, not the required Node 24.12+; full npm installation/build and live Firebase testing require your machine.
+
+## Collaboration and owner approval
+
+Contributors draft edits to existing files in all projects. Save for Review and the editor save shortcut open the submission form. The owner manages the approved tree and can save directly or approve a contributor submission. The workspace autosaves each draft separately. Live Collaboration shows project members, active files and read-only draft previews. Presence uses a Firestore document per browser tab and hides a session after its heartbeat expires.
+
+| Firestore path | Purpose |
+| --- | --- |
+| `projects/{projectId}/nodes/{fileId}` | Approved files and folders |
+| `projects/{projectId}/drafts/{uid}/files/{fileId}` | Draft content, base content and base revision |
+| `projects/{projectId}/presenceSessions/{sessionId}` | Tab, active file, cursor and selection |
+| `projects/{projectId}/reviews/{reviewId}` | Immutable single-file submission and review status |
+| `projects/{projectId}/reviews/{reviewId}/runs/{runId}` | Owner-only output results associated with the review and exact input |
+| `users/{uid}/notifications/{id}` | Recipient-only decisions and read state |
+
+The author can run either submitted version or both with the same input. The comparison uses the same runtimes as the workspace Run action. Elapsed time includes startup and provider latency. The runner does not report memory usage. The exporter supports one existing file at a time. Draft file tree operations and multi-file execution are pending.
+
+`POST /api/projects/:projectId/reviews/:reviewId/decision` accepts a verified Firebase ID token and `{decision, comment}`. The transaction verifies ownership and the current approved revision, then records the new file revision, review decision and recipient notification. A stale base returns HTTP 409. The review screen shows the current approved file beside the submission. Rejection and requests for changes require a reason.
+
+## Isolated verification
+
+Use Node 24.12 or later, Firebase CLI, Java and the frontend and backend npm dependencies. The emulator configuration uses Firestore port 8086 and Auth port 9099. Install `firebase` and `@firebase/rules-unit-testing` for the rules test. If installed in a tooling directory, set `ROTSAC_TEST_DEPS` to that directory’s absolute `package.json` path. The browser test uses Python Playwright and Chromium. Set `CHROMIUM_PATH` to the browser executable when needed.
+
+```sh
+firebase --config firebase.emulators.json emulators:exec --only firestore,auth --project demo-rotsac \
+  'node firebase/tests/review-rules.mjs && node firebase/tests/review-api.mjs && bash firebase/tests/run-browser.sh'
+```
+
+The suite uses disposable accounts and projects. Before a release, verify the existing Netlify and Render deploys independently, since they can serve different commits. Verify a frontend preview against an isolated Firebase project and compatible API. Release the backend and compatible rules before publishing the frontend. To roll back, restore the verified deploys and compatible rules while preserving existing draft and revision data.
 
 ## Architecture document
 See `docs/RotSac_MVC_Architecture.pdf` for topology, module inventory, REST API, Firestore schema, workflows, deployment and verification.
