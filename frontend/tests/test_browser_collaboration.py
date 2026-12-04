@@ -81,7 +81,7 @@ async def verify_signup(browser):
 async def verify_file_history(page):
     await page.goto(FRONTEND + '/project.html?id=browser-test')
     await page.locator('.CodeMirror').wait_for()
-    for ext in ['py', 'c', 'cpp', 'java', 'js', 'rs', 'html']:
+    for ext in ['py', 'c', 'cpp', 'java', 'js', 'rs', 'go', 'ts', 'html']:
         name = 'History.' + ext
         await page.get_by_title('New file', exact=True).first.click()
         await page.locator('#modal-file-name').fill(name)
@@ -90,7 +90,9 @@ async def verify_file_history(page):
         initial = '<form><input><button>Run</button><output></output></form><script>document.forms[0].onsubmit=e=>{e.preventDefault();document.querySelector("output").textContent=document.querySelector("input").value}</script>' if ext == 'html' else 'first'
         if os.environ.get('ROTSAC_TEST_DOCKER') == '1' and ext != 'html':
             initial = {
-                'py': 'print(sum(map(int, input().split())))',
+                 'py': 'print(sum(map(int, input("Enter numbers: ").split())))',
+                'ts': 'let value: string = ""; process.stdin.on("data", chunk => value += chunk); process.stdin.on("end", () => console.log(value.trim().split(" ").map(Number).reduce((a,b) => a+b)));',
+                'go': 'package main\nimport "fmt"\nfunc main(){var a,b int;fmt.Scan(&a,&b);fmt.Println(a+b)}',
                 'js': "let s='';process.stdin.on('data', x=>s+=x);process.stdin.on('end',()=>console.log(s.trim().split(/\\s+/).map(Number).reduce((a,b)=>a+b,0)))",
                 'c': '#include <stdio.h>\nint main(){int a,b;scanf("%d%d",&a,&b);printf("%d",a+b);}',
                 'cpp': '#include <iostream>\nint main(){int a,b;std::cin>>a>>b;std::cout<<a+b;}',
@@ -102,7 +104,17 @@ async def verify_file_history(page):
                 await page.locator('.editor-terminal-strip').click()
             await page.locator('#run-stdin-area').fill('10 20')
             await page.get_by_title('Run the selected file', exact=False).click()
-            await expect(page.locator('.terminal-line.line-stdout').last).to_have_text('30', timeout=35000)
+            await expect(page.locator('.terminal-line.line-stdout').last).to_contain_text('30', timeout=35000)
+            await page.locator('#run-stdin-area').fill('')
+            await page.get_by_title('Run the selected file', exact=False).click()
+            if ext == 'py':
+                await expect(page.locator('.terminal-line.line-stdout').last).to_contain_text('Enter numbers:')
+            await page.locator('.terminal-input-field').fill('10 20')
+            await page.get_by_role('button', name='Send ↵').click()
+            if ext in ['js', 'rs', 'ts']:
+                await page.get_by_role('button', name='EOF', exact=True).click()
+            await expect(page.locator('.terminal-line.line-stdout').last).to_contain_text('30', timeout=35000)
+            print('PASS live and batch stdin', ext)
             await page.get_by_title('Close Terminal Panel').click()
         for revision, content in enumerate([initial, 'second'], 1):
             await page.locator('.CodeMirror').evaluate('(e, text) => e.CodeMirror.setValue(text)', content)

@@ -1,10 +1,10 @@
-import { apiUrl, getAuthHeaders } from '../services/api';
+import { apiUrl, getAuthHeaders, startExecuteSession, streamExecuteSession, sendSessionStdin, stopExecuteSession } from '../services/api';
 import { runInBrowser } from './browserRunner';
 import { runInCompilerExplorer, usesPublicCompiler } from './compilerExplorer';
 
 const EXTENSIONS = {
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
-  py: 'python',
+  py: 'python', ts: 'typescript', mts: 'typescript', cts: 'typescript',
   cpp: 'cpp', cc: 'cpp', cxx: 'cpp', h: 'cpp', hpp: 'cpp',
   c: 'c',
   java: 'java',
@@ -35,10 +35,22 @@ export class CodeRunner {
     return Boolean(this.activeRun);
   }
 
+  acceptsStdin() {
+    return Boolean(this.activeRun?.interactive);
+  }
+
   async sendStdin(text, eof = false) {
     if (!this.activeRun) return false;
-    if (this.disposeBrowser?.sendStdin) {
-      this.disposeBrowser.sendStdin(text);
+    if (this.activeRun.session) {
+      const run = this.activeRun;
+      const write = (run.inputWrite || run.session).then(() => run.session)
+        .then(id => sendSessionStdin(id, text, eof));
+      run.inputWrite = write.catch(() => {});
+      await write;
+      return true;
+    }
+    if (this.acceptsStdin() && this.disposeBrowser?.sendStdin) {
+      this.disposeBrowser.sendStdin(eof ? null : text);
       return true;
     }
     return false;
@@ -47,6 +59,7 @@ export class CodeRunner {
   stop(silent = false) {
     if (!this.activeRun) return;
 
+    this.activeRun.session?.then(stopExecuteSession).catch(() => {});
     this.disposeBrowser?.();
     this.disposeBrowser = null;
 
@@ -115,12 +128,18 @@ export class CodeRunner {
       return;
     }
 
+    if (lang === 'typescript' && (isolatedOnly || import.meta.env.PROD)) {
+      this.onOutput?.('TypeScript execution requires the local Node.js Docker runtime.\n', 'error');
+      this.onStatusChange?.('UNSUPPORTED', false);
+      return;
+    }
     const publicCompiler = usesPublicCompiler(lang, isolatedOnly);
     const browserPython = lang === 'python' && (isolatedOnly || import.meta.env.PROD || pythonRuntime === 'browser');
     const browserJs = lang === 'javascript' && (isolatedOnly || import.meta.env.PROD || jsRuntime === 'browser');
 
     const runId = Math.random().toString(36).slice(2);
     this.activeRun = { id: runId, lang, name, startTime: performance.now() };
+    this.activeRun.interactive = !isolatedOnly && !stdin && (browserJs || (!browserPython && !publicCompiler && !['html','css'].includes(lang)));
     this.capturedStdout = '';
     this.onStatusChange?.('RUNNING', true);
 
@@ -142,7 +161,7 @@ export class CodeRunner {
     }
 
     if (browserJs || browserPython) {
-      return this.runBrowser(lang, code, stdin, runId, !isolatedOnly);
+      return this.runBrowser(lang, code, stdin, runId, this.acceptsStdin());
     }
 
     if (publicCompiler) {
@@ -152,7 +171,7 @@ export class CodeRunner {
       this.finish('error', 'No isolated runtime is available for this file.');
       return;
     }
-    // Interactive streaming session on Node backend (supports live terminal stdin)
+    if (this.acceptsStdin()) return this.runInteractive(lang, name, code, projectId, runId);
     return this.runRemote(lang, name, code, stdin, projectId, runId);
   }
 
@@ -202,6 +221,38 @@ export class CodeRunner {
       if (error.name === 'TimeoutError') this.finish('error', 'Compiler Explorer request timed out.');
       else if (error instanceof TypeError) this.finish('error', 'Could not connect to Compiler Explorer.');
       else this.finish('error', error.message);
+    }
+  }
+
+  async runInteractive(lang, name, code, projectId, runId) {
+    const controller = new AbortController();
+    this.activeController = controller;
+    const session = startExecuteSession({lang, name, code, projectId}).then(result => result.sessionId);
+    this.activeRun.session = session;
+    try {
+      await streamExecuteSession(await session, {
+        signal: controller.signal,
+        onEvent: event => {
+          if (this.activeRun?.id !== runId) return;
+          if (event.type === 'stdout') {
+            this.capturedStdout += event.text;
+            this.onOutput?.(event.text, 'stdout');
+          } else if (event.type === 'compile_error') {
+            this.onDiagnostics?.({compileOutput: event.text});
+            this.onOutput?.(event.text, 'stderr', 'compilation');
+          } else if (event.type === 'stderr') {
+            this.onOutput?.(event.text, 'stderr');
+          } else if (event.type === 'exit') {
+            this.finish(event.exitCode === 0 ? 'done' : 'error',
+              event.timedOut ? 'Execution timed out.' : event.exitCode ? `Process exited with code ${event.exitCode}.` : '');
+          }
+        }
+      });
+      if (this.activeRun?.id === runId) throw new Error('Execution stream ended before the program reported its exit.');
+    } catch (error) {
+      if (this.activeRun?.id !== runId) return;
+      session.then(stopExecuteSession).catch(() => {});
+      this.finish('error', error.message);
     }
   }
 

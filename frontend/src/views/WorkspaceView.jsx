@@ -922,10 +922,10 @@ export function WorkspaceView({ projectId, onNavigate }) {
 
     // 1. Running code session -> send interactive stdin
     if (isRunning && codeRunnerRef.current?.isRunning()) {
-      setTerminalInput('');
-      appendTerminalOutput(text + '\n', 'stdin');
       try {
-        await codeRunnerRef.current.sendStdin(text + '\n');
+        if (!await codeRunnerRef.current.sendStdin(text + '\n')) return;
+        setTerminalInput('');
+        appendTerminalOutput(text + '\n', 'stdin');
       } catch (err) {
         appendTerminalOutput(`Failed to send input: ${err.message}\n`, 'stderr');
       }
@@ -1993,7 +1993,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                           ref={stdinRef}
                           spellCheck={false}
                           className="terminal-drawer-input"
-                          placeholder="Input passed to the program when you click Run"
+                          placeholder="Leave blank for live input with Docker, or enter all input here"
                           rows={2}
                           value={stdinValue}
                           onChange={e => setStdinValue(e.target.value)}
@@ -2093,6 +2093,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                           className="terminal-input-field"
                           spellCheck={false}
                           autoComplete="off"
+                          disabled={isRunning && !codeRunnerRef.current?.acceptsStdin()}
                           value={terminalInput}
                           onChange={e => setTerminalInput(e.target.value)}
                           onKeyDown={e => {
@@ -2123,13 +2124,13 @@ export function WorkspaceView({ projectId, onNavigate }) {
                               : 'Enter command (git init, git add ., git commit -m "...", git push, ls, run, help)…'
                           }
                         />
-                        {(isRunning || terminalCmdRunning) && (
+                        {((isRunning && codeRunnerRef.current?.acceptsStdin()) || terminalCmdRunning) && (
                           <button
                             type="button"
                             className="terminal-input-action"
-                            title="Send End-of-File (Ctrl+D)"
+                            title="Send End-of-File"
                             onClick={() => {
-                              if (isRunning) codeRunnerRef.current?.sendStdin('', true);
+                              if (isRunning) codeRunnerRef.current?.sendStdin('', true).catch(error => appendTerminalOutput(error.message + '\n', 'stderr'));
                               else if (terminalSessionRef.current?.sessionId) {
                                 sendSessionStdin(terminalSessionRef.current.sessionId, '', true).catch(() => {});
                               }
@@ -2138,7 +2139,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                             EOF
                           </button>
                         )}
-                        <button type="submit" className="terminal-input-send">
+                        <button type="submit" className="terminal-input-send" disabled={isRunning && !codeRunnerRef.current?.acceptsStdin()}>
                           {(isRunning || terminalCmdRunning) ? 'Send ↵' : 'Run ↵'}
                         </button>
                       </form>

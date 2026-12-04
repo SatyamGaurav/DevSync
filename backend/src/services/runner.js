@@ -3,8 +3,9 @@ const {spawn} = require('node:child_process');
 const {randomUUID} = require('node:crypto');
 
 const LANGS = Object.freeze({
-  python: {image: 'python:3.12-alpine', file: 'main.py', command: 'python3 /tmp/main.py', maxTime: 10000},
+  python: {image: 'python:3.12-alpine', file: 'main.py', command: 'python3 -u /tmp/main.py', maxTime: 10000},
   javascript: {image: 'node:22-alpine', file: 'main.js', command: 'node /tmp/main.js', maxTime: 10000},
+  typescript: {image: 'node:22-alpine', file: 'main.ts', command: 'node /tmp/main.ts', maxTime: 10000},
   cpp: {image: 'gcc:14', file: 'main.cpp', command: 'g++ -O0 -std=c++17 -o /tmp/rotsac-app /tmp/main.cpp && /tmp/rotsac-app', maxTime: 25000},
   c: {image: 'gcc:14', file: 'main.c', command: 'gcc -O0 -std=c11 -o /tmp/rotsac-app /tmp/main.c && /tmp/rotsac-app', maxTime: 25000},
   java: {image: 'eclipse-temurin:21-jdk', file: 'Main.java', command: 'javac -d /tmp /tmp/Main.java && java -cp /tmp Main', maxTime: 25000},
@@ -29,7 +30,7 @@ function validateRun(data) {
 
 // Base64 permits safe transfer of source into the container without interpolating
 // untrusted code in a shell command. User code is *only* executed inside Docker.
-function buildScript(req, marker = '') {
+function buildScript(req, marker = '', interactive = false) {
   const cfg = LANGS[req.lang];
   const encoded = Buffer.from(req.code, 'utf8').toString('base64');
   const input = Buffer.from(req.stdin, 'utf8').toString('base64');
@@ -39,33 +40,36 @@ function buildScript(req, marker = '') {
   const run = stages.pop();
   const commands = [`printf %s '${encoded}' | base64 -d > '/tmp/${filename}' || exit 2`];
   if (stages.length) commands.push(`${stages.join(' && ')} >&2 || exit $?`);
-  commands.push(`printf %s '${marker}' >&2`, `printf %s '${input}' | base64 -d | ${run}`);
+  commands.push(`printf %s '${marker}' >&2`, interactive ? `exec ${['c', 'cpp'].includes(req.lang) ? 'stdbuf -o0 ' : ''}${run}` : `printf %s '${input}' | base64 -d | ${run}`);
   return commands.join('\n');
 
 }
 
-function executeDocker(payload, {onSpawn, signal} = {}) {
+function executeDocker(payload, {onSpawn, signal, onStdout, interactive = false} = {}) {
   const request = validateRun(payload), cfg = LANGS[request.lang];
   const name = `rotsac-${randomUUID()}`;
   const docker = process.env.ROTSAC_DOCKER_BIN || 'docker';
   const marker = randomUUID();
   const args = ['run', '--rm', '--name', name, '--pull', 'never',
-    '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+    ...(interactive ? ['-i'] : []), '--network', 'none', '--read-only', '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--pids-limit', '64',
     '--memory', '512m', '--memory-swap', '512m', '--cpus', '1',
     '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=160m,mode=1777',
     '--ulimit', 'nofile=64:64', '--user', '65534:65534',
     '-e', 'HOME=/tmp', '-e', 'GOCACHE=/tmp/gocache', '-e', 'GOPATH=/tmp/gopath',
-    '-w', '/tmp', cfg.image, 'sh', '-c', buildScript(request, marker)];
+    '-w', '/tmp', cfg.image, 'sh', '-c', buildScript(request, marker, interactive)];
 
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawn(docker, args, {stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true});
+      child = spawn(docker, args, {stdio: [interactive ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true});
     } catch (err) {
       return reject(err);
     }
 
+    child.stdin?.on('error', () => {});
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     if (onSpawn) onSpawn(child, name);
     let stdout = '', stderr = '', bytes = 0, overLimit = false, timedOut = false, settled = false;
 
@@ -79,18 +83,23 @@ function executeDocker(payload, {onSpawn, signal} = {}) {
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, {once: true});
 
-    const timeout = setTimeout(() => { timedOut = true; killContainer(); }, cfg.maxTime);
+    const timeout = setTimeout(() => { timedOut = true; killContainer(); }, (interactive ? 120_000 : cfg.maxTime));
 
     function take(chunk, stream) {
       const remaining = OUTPUT_CAP - bytes;
       if (remaining <= 0) { overLimit = true; return; }
-      const part = chunk.toString('utf8').slice(0, remaining);
-      bytes += Buffer.byteLength(part, 'utf8');
+      const data = Buffer.from(chunk);
+      const part = data.length <= remaining ? chunk : data.subarray(0, remaining).toString('utf8');
+      bytes += Math.min(remaining, data.length);
       if (stream === 'stdout') stdout += part; else stderr += part;
-      if (chunk.length > Buffer.byteLength(part)) overLimit = true;
+      if (data.length > remaining) overLimit = true;
     }
 
-    child.stdout.on('data', c => take(c, 'stdout'));
+    child.stdout.on('data', chunk => {
+      const offset = stdout.length;
+      take(chunk, 'stdout');
+      if (stdout.length > offset) onStdout?.(stdout.slice(offset));
+    });
     child.stderr.on('data', c => take(c, 'stderr'));
 
     child.on('error', () => {

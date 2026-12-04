@@ -1,7 +1,7 @@
 'use strict';
 const {production} = require('../config/firebase');
 const {executeCode, validateRun} = require('../services/runner');
-const {attachStream, sendInput, stopSession} = require('../services/terminalSession');
+const {createCodeSession, attachStream, sendInput, stopSession} = require('../services/terminalSession');
 const authorizeProject = require('../models/projectAccess');
 const activeRuns = new Map();
 
@@ -31,7 +31,21 @@ async function execute(req, res) {
 }
 
 async function startSession(req, res) {
-  return res.status(503).json({error: 'Interactive execution requires an isolated session runner. Use batch input.'});
+  if (production) return res.status(503).json({error: 'Interactive execution disabled in production.'});
+  const input = validateRun(req.body);
+  req.params.projectId = req.body?.projectId;
+  await authorizeProject(req);
+  const uid = req.user.uid;
+  const count = activeRuns.get(uid) || 0;
+  if (count >= 5) return res.status(429).json({error: 'Finish an existing execution first.'});
+  activeRuns.set(uid, count + 1);
+  const session = createCodeSession({uid, projectId: req.params.projectId, input});
+  session.onFinish = () => {
+    const remaining = activeRuns.get(uid) - 1;
+    if (remaining) activeRuns.set(uid, remaining);
+    else activeRuns.delete(uid);
+  };
+  res.json({sessionId: session.id});
 }
 
 function streamSession(req, res) {

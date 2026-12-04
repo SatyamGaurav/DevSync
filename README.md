@@ -110,7 +110,7 @@ firebase --config firebase.emulators.json emulators:exec --only firestore,auth -
 
 The suite uses disposable accounts and projects. Before a release, verify the existing Netlify and Render deploys independently, since they can serve different commits. Verify a frontend preview against an isolated Firebase project and compatible API. Release the backend and compatible rules before publishing the frontend. To roll back, restore the verified deploys and compatible rules while preserving existing draft and revision data.
 
-For isolated local batch execution, set `VITE_LOCAL_CONTAINER_RUNNER=true` and select the Docker runtime for JavaScript or Python. Docker runs with network access disabled, a read-only root filesystem and resource limits. Set `ROTSAC_DOCKER_BIN` and `DOCKER_HOST` in the backend environment when using a dedicated VM. The hosted compiler and browser runtimes remain available.
+For isolated local execution, set `VITE_LOCAL_CONTAINER_RUNNER=true` and select the Docker runtime for JavaScript or Python. Leave the input field empty to type into the terminal after starting the program. Use EOF for programs that read until the input stream closes. Pre-filled input runs as a batch. Docker runs with network access disabled, a read-only root filesystem and resource limits. Set `ROTSAC_DOCKER_BIN` and `DOCKER_HOST` in the backend environment when using a dedicated VM. The hosted compiler and browser runtimes remain available.
 
 ## Architecture document
 See `docs/RotSac_MVC_Architecture.pdf` for topology, module inventory, REST API, Firestore schema, workflows, deployment and verification.

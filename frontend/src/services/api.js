@@ -137,10 +137,10 @@ export async function executeRemoteCode({ lang, name, code, stdin, projectId, si
   return data;
 }
 
-export async function startExecuteSession({ lang, code, stdin = '', projectId, closeStdinAfterInitial = false }) {
+export async function startExecuteSession({ lang, name, code, projectId }) {
   return apiFetch('/api/execute/session', {
     method: 'POST',
-    body: { lang, code, stdin, projectId, closeStdinAfterInitial }
+    body: { lang, name, code, projectId }
   });
 }
 

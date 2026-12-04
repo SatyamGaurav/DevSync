@@ -4,7 +4,7 @@ const {randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const {LANGS, validateRun} = require('./runner');
+const {executeCode} = require('./runner');
 const {
   WORKSPACES_ROOT,
   getProjectWorkspaceDir,
@@ -23,7 +23,6 @@ const OUTPUT_CAP = 96_000;
 const SESSION_TIMEOUT_MS = 120_000;
 const sessions = new Map();
 
-const polyRunner = path.resolve(__dirname, 'poly_runner.py');
 
 function findBinary(name, extraDirs = []) {
   const isWin = process.platform === 'win32';
@@ -43,7 +42,6 @@ function findBinary(name, extraDirs = []) {
 
 const pythonBin = process.env.PYTHON_BIN || (findBinary('python3') || findBinary('python') || (process.platform === 'win32' ? 'python' : 'python3'));
 
-const UNBUF_HEADER = '#include <stdio.h>\n__attribute__((constructor)) static void _rotsac_unbuf(void) { setvbuf(stdout, NULL, _IONBF, 0); }\n';
 
 const NODE_PROMPT_SHIM = `'use strict';
 const fs = require('node:fs');
@@ -178,6 +176,8 @@ function sendInput(sessionId, uid, data = '', eof = false) {
   if (session.closed) throw Object.assign(new Error('Process has already exited.'), {status: 400});
 
   if (session.child?.stdin && !session.child.stdin.destroyed && session.child.stdin.writable) {
+    session.inputBytes = (session.inputBytes || 0) + Buffer.byteLength(data);
+    if (session.inputBytes > 16000) throw Object.assign(new Error('Interactive input exceeds 16,000 bytes.'), {status: 400});
     if (typeof data === 'string' && data.length > 0) {
       session.child.stdin.write(data);
     }
@@ -185,6 +185,7 @@ function sendInput(sessionId, uid, data = '', eof = false) {
       session.child.stdin.end();
     }
   }
+  else throw Object.assign(new Error('Program input is closed.'), {status: 400});
   return {ok: true};
 }
 
@@ -194,188 +195,30 @@ function stopSession(sessionId, uid) {
   if (session.uid !== uid) throw Object.assign(new Error('Forbidden.'), {status: 403});
 
   session.stoppedByUser = true;
-  if (session.child) killChildTree(session.child);
+  if (session.abort) session.abort();
+  else if (session.child) killChildTree(session.child);
   return {ok: true};
 }
 
-function createCodeSession({uid, projectId, lang, code, stdin = '', closeStdinAfterInitial = false}) {
-  const request = validateRun({lang, code, stdin});
-  const cfg = LANGS[request.lang];
+function createCodeSession({uid, projectId, input}) {
   const session = createBaseSession({uid, projectId, kind: 'code'});
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `rotsac-live-${session.id}-`));
-  const sourcePath = path.join(runDir, cfg.file);
-  fs.writeFileSync(sourcePath, request.code, 'utf8');
-
-  session.cleanup = () => {
-    try { fs.rmSync(runDir, {recursive: true, force: true}); } catch {}
-  };
-
-  let compileCmd = null;
-  let compileArgs = [];
-  let execCmd = '';
-  let execArgs = [];
-
-  if (request.lang === 'python') {
-    execCmd = pythonBin;
-    execArgs = ['-u', sourcePath];
-  } else if (request.lang === 'javascript') {
-    const shimPath = path.join(runDir, '_rotsac_prompt_shim.js');
-    fs.writeFileSync(shimPath, NODE_PROMPT_SHIM, 'utf8');
-    execCmd = process.execPath;
-    execArgs = ['-r', shimPath, sourcePath];
-  } else if (request.lang === 'cpp') {
-    const hdrPath = path.join(runDir, '_rotsac_unbuf.h');
-    const binPath = path.join(runDir, process.platform === 'win32' ? 'app_bin.exe' : 'app_bin');
-    fs.writeFileSync(hdrPath, UNBUF_HEADER, 'utf8');
-    compileCmd = process.env.CXX || 'g++';
-    compileArgs = ['-O2', '-std=c++17', '-include', hdrPath, sourcePath, '-o', binPath];
-    execCmd = binPath;
-  } else if (request.lang === 'c') {
-    const hdrPath = path.join(runDir, '_rotsac_unbuf.h');
-    const binPath = path.join(runDir, process.platform === 'win32' ? 'app_bin.exe' : 'app_bin');
-    fs.writeFileSync(hdrPath, UNBUF_HEADER, 'utf8');
-    compileCmd = process.env.CC || 'gcc';
-    compileArgs = ['-O2', '-std=c11', '-include', hdrPath, sourcePath, '-o', binPath];
-    execCmd = binPath;
-  } else if (request.lang === 'java') {
-    compileCmd = 'javac';
-    compileArgs = [sourcePath];
-    execCmd = 'java';
-    execArgs = ['-cp', runDir, 'Main'];
-  } else if (request.lang === 'go') {
-    const nativeGo = findBinary('go', ['/usr/local/go/bin', '/opt/homebrew/bin', '/usr/bin']);
-    if (nativeGo) {
-      execCmd = nativeGo;
-      execArgs = ['run', sourcePath];
-    } else {
-      execCmd = pythonBin;
-      execArgs = ['-u', polyRunner, 'go', sourcePath];
-    }
-  } else if (request.lang === 'rust') {
-    const nativeRust = findBinary('rustc', [path.join(os.homedir(), '.cargo', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']);
-    if (nativeRust) {
-      const binPath = path.join(runDir, process.platform === 'win32' ? 'app_bin.exe' : 'app_bin');
-      compileCmd = nativeRust;
-      compileArgs = ['-O', sourcePath, '-o', binPath];
-      execCmd = binPath;
-    } else {
-      execCmd = pythonBin;
-      execArgs = ['-u', polyRunner, 'rust', sourcePath];
-    }
-  }
-
-  const env = {
-    ...process.env,
-    TMPDIR: runDir,
-    TEMP: runDir,
-    TMP: runDir,
-    PYTHONUNBUFFERED: '1',
-    NODE_ENV: 'production'
-  };
-
-  function finishSession(exitCode, stderrMsg = '') {
-    if (session.closed) return;
+  const controller = new AbortController();
+  session.abort = () => controller.abort();
+  const finish = result => {
+    if (result.compile_output) emit(session, {type: 'compile_error', text: result.compile_output});
+    if (result.stderr) emit(session, {type: 'stderr', text: result.stderr});
+    emit(session, {type: 'exit', exitCode: result.exit_code, timedOut: result.timed_out});
     session.closed = true;
-    clearTimeout(session.timer);
-    if (stderrMsg) emit(session, {type: 'stderr', text: stderrMsg});
-    emit(session, {
-      type: 'exit',
-      exitCode: session.timedOut ? 124 : (exitCode ?? 1),
-      timedOut: session.timedOut,
-      stopped: Boolean(session.stoppedByUser)
-    });
+    session.onFinish?.();
     closeListeners(session);
-    session.cleanup();
     scheduleEvict(session.id);
-  }
-
-  function takeOutput(chunk, kind) {
-    const remaining = OUTPUT_CAP - session.bytes;
-    if (remaining <= 0) {
-      if (!session.overLimit) {
-        session.overLimit = true;
-        emit(session, {type: 'stderr', text: '\nOutput limited to 96 KB.\n'});
-        killChildTree(session.child);
-      }
-      return;
-    }
-    const text = chunk.toString('utf8').slice(0, remaining);
-    session.bytes += Buffer.byteLength(text, 'utf8');
-    emit(session, {type: kind, text});
-  }
-
-  function startProcess() {
-    let child;
-    try {
-      child = spawn(execCmd, execArgs, {
-        cwd: runDir,
-        env,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true
-      });
-    } catch (err) {
-      return finishSession(1, `Could not start runtime (${execCmd}): ${err.message}\n`);
-    }
-
-    session.child = child;
-    session.timer = setTimeout(() => {
-      session.timedOut = true;
-      killChildTree(child);
-    }, SESSION_TIMEOUT_MS);
-
-    if (request.stdin && child.stdin) {
-      try {
-        child.stdin.write(request.stdin);
-        if (closeStdinAfterInitial) child.stdin.end();
-      } catch {}
-    } else if (closeStdinAfterInitial && child.stdin) {
-      try { child.stdin.end(); } catch {}
-    }
-
-    child.stdout?.on('data', c => takeOutput(c, 'stdout'));
-    child.stderr?.on('data', c => takeOutput(c, 'stderr'));
-
-    child.on('error', err => {
-      finishSession(1, `Execution error (${execCmd}): ${err.message}\n`);
-    });
-
-    child.on('close', exitCode => {
-      const extra = session.timedOut ? '\nExecution timed out (120s limit).\n' : '';
-      finishSession(exitCode ?? 1, extra);
-    });
-  }
-
-  if (compileCmd) {
-    let compChild;
-    try {
-      compChild = spawn(compileCmd, compileArgs, {
-        cwd: runDir,
-        env,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true
-      });
-    } catch (err) {
-      finishSession(1, `Compiler (${compileCmd}) not found: ${err.message}\n`);
-      return session;
-    }
-
-    session.child = compChild;
-    let compStderr = '';
-    compChild.stdout?.on('data', c => { compStderr += c.toString('utf8'); });
-    compChild.stderr?.on('data', c => { compStderr += c.toString('utf8'); });
-    compChild.on('error', err => finishSession(1, `Compilation error: ${err.message}\n`));
-    compChild.on('close', code => {
-      if (session.stoppedByUser) return finishSession(130);
-      if (code !== 0) {
-        emit(session, {type: 'compile_error', text: compStderr || 'Compilation failed.\n'});
-        return finishSession(code ?? 1);
-      }
-      startProcess();
-    });
-  } else {
-    startProcess();
-  }
-
+  };
+  executeCode(input, {
+    interactive: true,
+    signal: controller.signal,
+    onSpawn: child => { session.child = child; },
+    onStdout: text => emit(session, {type: 'stdout', text})
+  }).then(finish, error => finish({stderr: error.message, exit_code: 1}));
   return session;
 }
 
