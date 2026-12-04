@@ -49,7 +49,7 @@ function MemberWorkspace({projectId, member, nodes}) {
       </select>
       <div style={{height: 'min(45vh, 28rem)'}}>
         <CodeEditor filename={active.name} fileId={active.id} value={(hasDraftWorkspace ? drafts.get(active.id)?.content : undefined) ?? active.content}
-          remoteUsers={activeSession ? [activeSession] : []} followCursor={Boolean(!selected && activeSession)} readOnly />
+          remoteUsers={activeSession ? [activeSession] : []} showCursorLabels followCursor={Boolean(!selected && activeSession)} readOnly />
       </div>
     </>}
     {drafts && !active && <p>This workspace has no files.</p>}
@@ -97,7 +97,7 @@ export function LiveCollaboration({projectId, members, identities, sessions, nod
               {person.memberId && <span>{person.memberId}</span>}
               <span>{status}{session?.filename ? ` · ${session.filename}` : ''}</span>
               {session && <span>{relativeDate(session.lastActive)}</span>}
-              {!isCurrent && <button type="button" className="soft-btn" onClick={() => setSelected(person.uid)}>{session ? 'Follow cursor' : 'View workspace'}</button>}
+              {!isCurrent && <button type="button" className="soft-btn" onClick={() => setSelected(person.uid)}>View workspace</button>}
             </div>;
           })}
         </>}

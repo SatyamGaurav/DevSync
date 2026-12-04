@@ -1789,7 +1789,6 @@ export function WorkspaceView({ projectId, onNavigate }) {
                         selection
                       });
                     }}
-                    remoteUsers={collabUsers.filter(session => (session.workspaceUid || '') === (isDraftEditor ? user.uid : ''))}
                     onSave={() => handleSave()}
                     onRun={handleRun}
                     onMetaChange={setEditorMeta}
