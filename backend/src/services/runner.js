@@ -9,7 +9,7 @@ const LANGS = Object.freeze({
   cpp: {image: 'gcc:14', file: 'main.cpp', command: 'g++ -O0 -std=c++17 -o /tmp/rotsac-app /tmp/main.cpp && /tmp/rotsac-app', maxTime: 25000},
   c: {image: 'gcc:14', file: 'main.c', command: 'gcc -O0 -std=c11 -o /tmp/rotsac-app /tmp/main.c && /tmp/rotsac-app', maxTime: 25000},
   java: {image: 'eclipse-temurin:21-jdk', file: 'Main.java', command: 'javac -d /tmp /tmp/Main.java && java -cp /tmp Main', maxTime: 25000},
-  go: {image: 'golang:1.23-alpine', file: 'main.go', command: 'go run /tmp/main.go', maxTime: 25000},
+  go: {image: 'golang:1.23-alpine', file: 'main.go', command: 'go build -o /tmp/rotsac-app /tmp/main.go && /tmp/rotsac-app', maxTime: 25000},
   rust: {image: 'rust:1.82', file: 'main.rs', command: 'rustc -o /tmp/rotsac-app /tmp/main.rs && /tmp/rotsac-app', maxTime: 30000}
 });
 
@@ -39,6 +39,9 @@ function buildScript(req, marker = '', interactive = false) {
   const stages = command.split(' && ');
   const run = stages.pop();
   const commands = [`printf %s '${encoded}' | base64 -d > '/tmp/${filename}' || exit 2`];
+  if (req.lang === 'go') {
+    commands.push('if [ -d /opt/rotsac-go-cache ]; then mkdir -p "$GOCACHE" && cp -R /opt/rotsac-go-cache/. "$GOCACHE/" || exit 2; fi');
+  }
   if (stages.length) commands.push(`${stages.join(' && ')} >&2 || exit $?`);
   commands.push(`printf %s '${marker}' >&2`, interactive ? `exec ${['c', 'cpp'].includes(req.lang) ? 'stdbuf -o0 ' : ''}${run}` : `printf %s '${input}' | base64 -d | ${run}`);
   return commands.join('\n');
@@ -50,6 +53,7 @@ function executeDocker(payload, {onSpawn, signal, onStdout, interactive = false}
   const name = `rotsac-${randomUUID()}`;
   const docker = process.env.ROTSAC_DOCKER_BIN || 'docker';
   const marker = randomUUID();
+  const image = request.lang === 'go' ? process.env.ROTSAC_GO_IMAGE || cfg.image : cfg.image;
   const args = ['run', '--rm', '--name', name, '--pull', 'never',
     ...(interactive ? ['-i'] : []), '--network', 'none', '--read-only', '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--pids-limit', '64',
@@ -57,7 +61,7 @@ function executeDocker(payload, {onSpawn, signal, onStdout, interactive = false}
     '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=160m,mode=1777',
     '--ulimit', 'nofile=64:64', '--user', '65534:65534',
     '-e', 'HOME=/tmp', '-e', 'GOCACHE=/tmp/gocache', '-e', 'GOPATH=/tmp/gopath',
-    '-w', '/tmp', cfg.image, 'sh', '-c', buildScript(request, marker, interactive)];
+    '-w', '/tmp', image, 'sh', '-c', buildScript(request, marker, interactive)];
 
   return new Promise((resolve, reject) => {
     let child;
