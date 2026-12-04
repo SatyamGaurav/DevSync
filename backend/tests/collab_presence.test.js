@@ -294,22 +294,3 @@ test('Project deletion by owner broadcasts project_deleted and cascades across m
   assert.equal(memberWorkspaceProjects[0].id, 'proj_other_999');
   assert.ok(!memberWorkspaceProjects.some(p => p.id === projectId));
 });
-
-test('Direct login generates valid credentials and memberId without requiring Google or email', () => {
-  const name = 'Satyam Gaurav';
-  const cleanName = name.trim() || 'Creator';
-  const memId = `${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${String(Math.floor(100000 + 0.5 * 900000))}`;
-  const directUser = {
-    uid: 'direct_xyz123',
-    displayName: cleanName,
-    email: `${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '')}@rotsac.local`,
-    memberId: memId,
-    isDirect: true
-  };
-
-  assert.ok(directUser.uid.startsWith('direct_'));
-  assert.equal(directUser.displayName, 'Satyam Gaurav');
-  assert.ok(directUser.memberId.startsWith('satyam_gaurav_'));
-  assert.equal(directUser.isDirect, true);
-  assert.ok(directUser.email.endsWith('@rotsac.local'));
-});

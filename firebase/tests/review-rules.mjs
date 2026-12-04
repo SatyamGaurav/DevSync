@@ -10,7 +10,7 @@ const [host, port] = process.env.FIRESTORE_EMULATOR_HOST.split(':');
 const env = await initializeTestEnvironment({projectId: 'demo-rotsac', firestore: {
   host, port: Number(port), rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8')
 }});
-const context = uid => env.authenticatedContext(uid, {email: `${uid}@test.invalid`}).firestore();
+const context = uid => env.authenticatedContext(uid, {email: `${uid}@test.invalid`, firebase: {sign_in_provider: 'password'}}).firestore();
 const project = 'projects/rules-test';
 const node = project + '/nodes/main';
 const draft = project + '/drafts/editor/files/main';
@@ -45,6 +45,9 @@ try {
   await assertFails(setDoc(doc(unverified, 'emailAccess/editor'), {email: 'different@test.invalid'}));
   const verifiedGoogle = env.authenticatedContext('editor', {email: 'google@test.invalid',
     email_verified: true, firebase: {sign_in_provider: 'google.com'}}).firestore();
+  await assertFails(getDoc(doc(verifiedGoogle, node)));
+  await assertFails(setDoc(doc(verifiedGoogle, 'users/editor'), {email: 'google@test.invalid', displayName: 'editor', createdAt: serverTimestamp()}));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'users/editor'), {email: 'google@test.invalid'}));
   await assertSucceeds(getDoc(doc(verifiedGoogle, node)));
 
   await assertFails(updateDoc(doc(editor, node), {content: 'unauthorized', updatedBy: 'editor'}));

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { LandingView } from './views/LandingView';
@@ -8,6 +8,14 @@ import { loadEditorAssets } from './services/editorAssets';
 const DashboardView = lazy(() => import('./views/DashboardView').then(module => ({ default: module.DashboardView })));
 const WorkspaceView = lazy(() => Promise.all([import('./views/WorkspaceView'), loadEditorAssets()])
   .then(([module]) => ({ default: module.WorkspaceView })));
+
+function ProtectedRoute({children, onNavigate}) {
+  const {user, loading} = useAuth();
+  useEffect(() => {
+    if (!loading && !user) onNavigate('landing');
+  }, [loading, user, onNavigate]);
+  return !loading && user ? children : null;
+}
 
 export function App() {
   const [currentView, setCurrentView] = useState('landing'); // 'landing' | 'dashboard' | 'workspace'
@@ -60,7 +68,7 @@ export function App() {
           {currentView === 'landing' && (
             <LandingView onNavigate={handleNavigate} />
           )}
-          <Suspense fallback={<p role="status">Loading workspace…</p>}>
+          {currentView !== 'landing' && <ProtectedRoute onNavigate={handleNavigate}><Suspense fallback={<p role="status">Loading workspace…</p>}>
           {currentView === 'dashboard' && (
             <DashboardView
               onNavigate={handleNavigate}
@@ -73,7 +81,7 @@ export function App() {
               onNavigate={handleNavigate}
             />
           )}
-          </Suspense>
+          </Suspense></ProtectedRoute>}
         </ToastProvider>
       </AuthProvider>
     </ThemeProvider>

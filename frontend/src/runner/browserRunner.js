@@ -42,7 +42,14 @@ function runInWorker() {
         post({ kind: 'loading' });
         importScripts(pyodideUrl + 'pyodide.js');
         const python = await loadPyodide({ indexURL: pyodideUrl });
-        python.setStdin({ stdin: () => lines.shift() ?? null });
+        const inputBytes = new TextEncoder().encode(stdin);
+        let offset = 0;
+        python.setStdin({read(buffer) {
+          const count = Math.min(buffer.length, inputBytes.length - offset);
+          buffer.set(inputBytes.subarray(offset, offset + count));
+          offset += count;
+          return count;
+        }});
         python.setStdout({ batched: text => output('stdout', text) });
         python.setStderr({ batched: text => output('stderr', text) });
         await python.runPythonAsync(code);

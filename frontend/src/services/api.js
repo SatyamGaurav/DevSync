@@ -7,28 +7,9 @@ export const apiUrl = path => `${backendOrigin}${path}`;
 
 export async function getAuthHeaders(includeJson = false) {
   const user = auth?.currentUser;
-  let token = 'guest-dev-token';
-  if (user) {
-    try {
-      token = await user.getIdToken();
-    } catch {}
-  }
-
-  let localMemberId = '';
-  let localUid = '';
-  try {
-    const raw = localStorage.getItem('rotsac-dev-user');
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      localMemberId = parsed.memberId || '';
-      localUid = parsed.uid || '';
-    }
-  } catch {}
-
+  if (!user) throw new Error('Please sign in to RotSac.');
   return {
-    'Authorization': `Bearer ${token}`,
-    'x-member-id': localMemberId,
-    'x-user-uid': localUid,
+    Authorization: `Bearer ${await user.getIdToken()}`,
     ...(includeJson ? { 'Content-Type': 'application/json' } : {})
   };
 }

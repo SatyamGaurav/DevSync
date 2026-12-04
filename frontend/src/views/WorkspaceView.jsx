@@ -8,7 +8,7 @@ import { DraftAutosave } from '../services/draftAutosave';
 import { LiveCollaboration } from '../components/LiveCollaboration';
 import { ReviewSubmission } from '../components/ReviewSubmission';
 import { ReviewNotifications } from '../components/ReviewNotifications';
-import { ContributionReview } from '../components/ContributionReview';
+import { ContributionReview, Diff } from '../components/ContributionReview';
 import {loadDraft, saveDraft, submitReview} from '../services/reviews';
 import { CodeRunner, detectLanguage } from '../runner/codeRunner';
 import { GitPanel } from '../components/GitPanel';
@@ -102,7 +102,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
   const [runOutputs, setRunOutputs] = useState([]);
   const [stdinValue, setStdinValue] = useState('');
   const [expectedOutput, setExpectedOutput] = useState('');
-  const [pythonRuntime, setPythonRuntime] = useState(() => (!import.meta.env.PROD ? 'node' : 'browser')); // 'node' | 'browser'
+  const [pythonRuntime, setPythonRuntime] = useState(import.meta.env.VITE_LOCAL_CONTAINER_RUNNER === 'true' ? 'node' : 'browser');
   const [jsRuntime, setJsRuntime] = useState(() => (!import.meta.env.PROD ? 'node' : 'browser')); // 'node' | 'browser'
   const [htmlPreviewDoc, setHtmlPreviewDoc] = useState('');
   const [terminalExpanded, setTerminalExpanded] = useState(false);
@@ -511,6 +511,27 @@ export function WorkspaceView({ projectId, onNavigate }) {
     }
   }, [nodes, selectedId]);
 
+  const recoveryKey = user?.uid && selectedId ? JSON.stringify(['rotsac-buffer', user.uid, projectId, selectedId]) : null;
+  useEffect(() => {
+    if (!canEdit || !recoveryKey || !activeNode || unsavedFiles.current.has(selectedId)) return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(recoveryKey));
+      if (!draft || typeof draft.content !== 'string' || typeof draft.baseContent !== 'string' ||
+          !Number.isInteger(draft.baseRevision)) return;
+      if (draft.content === activeNode.content) {
+        sessionStorage.removeItem(recoveryKey);
+        return;
+      }
+      unsavedFiles.current.set(selectedId, draft);
+      setLoadedRevision(draft.baseRevision);
+      setLoadedContent(draft.baseContent);
+      setEditorContent(draft.content);
+      setIsDirty(true);
+    } catch (error) {
+      toast('Could not restore this tab’s unsaved buffer.', 'error');
+    }
+  }, [activeNode, canEdit, recoveryKey, selectedId, toast]);
+
   useEffect(() => {
     if (!isDraftEditor || !selectedId || !user?.uid) return;
     let active = true;
@@ -560,7 +581,9 @@ export function WorkspaceView({ projectId, onNavigate }) {
   };
 
   // Revisions history
+  const historyRequest = useRef(0);
   const loadRevisions = useCallback(async () => {
+    const request = ++historyRequest.current;
     if (!activeNode || activeNode.type !== 'file') {
       setRevisions([]);
       return;
@@ -571,7 +594,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
         const snap = await getDocs(
           query(versionsRef(projectId, activeNode.id), orderBy('revision', 'desc'))
         );
-        setRevisions(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        if (request === historyRequest.current) setRevisions(snap.docs.map(d => ({ id: d.id, fileId: activeNode.id, ...d.data() })));
       } catch (err) {
         console.warn('Could not load revisions:', err);
       }
@@ -641,7 +664,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
           const fresh = await tx.get(nodeRef(projectId, activeNode.id));
           if (!fresh.exists()) throw new Error('File no longer exists.');
           const data = fresh.data();
-          if (data.revision !== loadedRevision) {
+          if (data.trashed || data.type !== 'file' || data.revision !== loadedRevision || data.content !== loadedContent) {
             throw new Error('Another collaborator saved this file first. Please copy your changes and refresh.');
           }
           const nextRevision = (data.revision || 0) + 1;
@@ -671,6 +694,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
           return nextRevision;
         });
 
+        try { if (recoveryKey) sessionStorage.removeItem(recoveryKey); } catch {}
         unsavedFiles.current.delete(activeNode.id);
         setLoadedRevision(newRev);
         setLoadedContent(contentToSave);
@@ -759,8 +783,8 @@ export function WorkspaceView({ projectId, onNavigate }) {
   // Refresh Git status when workspace loads
   useEffect(() => {
     if (!projectId || loading || import.meta.env.PROD) return;
-    gitStatus(projectId, nodes).then(setGitState).catch(() => {});
-  }, [projectId, loading]);
+    gitStatus(projectId, isAuthor ? nodes : undefined).then(setGitState).catch(() => {});
+  }, [projectId, loading, isAuthor]);
 
   // Run Code
   const handleRun = useCallback(() => {
@@ -1736,12 +1760,18 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     value={editorContent}
                     filename={activeNode.name}
                     fileId={activeNode.id}
-                    readOnly={!canEdit || (isDraftEditor && loadedDraftId !== activeNode.id)}
+                    readOnly={isSaving || !canEdit || (isDraftEditor && loadedDraftId !== activeNode.id)}
                     onChange={(newVal) => {
                       setEditorContent(newVal);
                       const dirty = newVal !== loadedContent;
                       setIsDirty(dirty);
                       const draft = {content: newVal, baseContent: loadedContent, baseRevision: loadedRevision};
+                      try {
+                        if (dirty) sessionStorage.setItem(recoveryKey, JSON.stringify(draft));
+                        else sessionStorage.removeItem(recoveryKey);
+                      } catch {
+                        toast('Tab recovery storage is full or unavailable. Save before reloading.', 'error');
+                      }
                       if (dirty || isDraftEditor) unsavedFiles.current.set(activeNode.id, draft);
                       else unsavedFiles.current.delete(activeNode.id);
                       if (isDraftEditor && newVal.length <= 150000) autosave.schedule(activeNode.id, draft);
@@ -1931,7 +1961,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                             value={pythonRuntime}
                             onChange={e => setPythonRuntime(e.target.value)}
                           >
-                            <option value="node">Interactive Local Python</option>
+                            <option value="node">Python · isolated Docker</option>
                             <option value="browser">Browser · Pyodide (WASM)</option>
                           </select>
                         </div>
@@ -1948,7 +1978,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                             value={jsRuntime}
                             onChange={e => setJsRuntime(e.target.value)}
                           >
-                            <option value="node">Interactive Local Node.js</option>
+                            <option value="node">Node.js · isolated Docker</option>
                             <option value="browser">Browser · Web Worker</option>
                           </select>
                         </div>
@@ -1963,7 +1993,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                           ref={stdinRef}
                           spellCheck={false}
                           className="terminal-drawer-input"
-                          placeholder="Optional batch input, or type live in terminal →"
+                          placeholder="Input passed to the program when you click Run"
                           rows={2}
                           value={stdinValue}
                           onChange={e => setStdinValue(e.target.value)}
@@ -2034,7 +2064,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                               <iframe
                                 className="run-preview"
                                 title="Sandboxed HTML Preview"
-                                sandbox="allow-scripts"
+                                sandbox="allow-scripts allow-forms"
                                 srcDoc={htmlPreviewDoc}
                                 style={{
                                   width: '100%',
@@ -2210,7 +2240,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
                     {revisions.length === 0 ? (
                       <div className="empty-mini">No saved revisions yet.</div>
                     ) : (
-                      revisions.map(v => (
+                      revisions.filter(v => !v.fileId || v.fileId === activeNode?.id).map(v => (
                         <div key={v.id || v.revision} className="version-row">
                           <div className="version-row-top">
                             <span className="version-hash">r{String(v.revision).padStart(3, '0')}</span>
@@ -2493,7 +2523,7 @@ export function WorkspaceView({ projectId, onNavigate }) {
       )}
 
       {/* Snapshot Preview Modal */}
-      {previewRevision && (
+      {previewRevision && (!previewRevision.fileId || previewRevision.fileId === activeNode?.id) && (
         <div className="modal-backdrop" onClick={() => setPreviewRevision(null)}>
           <div className="app-dialog file-dialog" onClick={e => e.stopPropagation()} style={{ maxWidth: 700 }}>
             <button
@@ -2508,13 +2538,8 @@ export function WorkspaceView({ projectId, onNavigate }) {
             <p className="panel-hint">
               {previewRevision.message || 'Saved changes'} · {niceDate(previewRevision.createdAt)}
             </p>
-            <textarea
-              className="form-input"
-              readOnly
-              rows={12}
-              style={{ fontFamily: 'var(--mono)', fontSize: 13, resize: 'vertical' }}
-              value={previewRevision.content || ''}
-            />
+            <Diff filename={activeNode?.name} before={previewRevision.content || ''} after={loadedContent || ''}
+              beforeLabel={`Snapshot r${previewRevision.revision}`} afterLabel={`Approved r${loadedRevision}`} />
             {canEdit && (
               <button
                 type="button"

@@ -6,7 +6,8 @@ import re
 
 from playwright.async_api import async_playwright, expect
 
-FRONTEND = 'http://127.0.0.1:5173'
+FRONTEND = os.environ.get('ROTSAC_TEST_FRONTEND', 'http://127.0.0.1:5173')
+API = os.environ.get('ROTSAC_TEST_API', 'http://127.0.0.1:3000')
 ORIGINAL = 'console.log(Number(prompt()) - Number(prompt()));'
 MODIFIED = 'console.log(Number(prompt()) + Number(prompt()));'
 
@@ -36,7 +37,7 @@ async def verify_signup(browser):
     await dialog.get_by_label('Email address').fill('browser-otp@example.test')
     await dialog.get_by_label('Password', exact=True).fill('example-password-321')
     await dialog.get_by_label('Confirm password', exact=True).fill('example-password-321')
-    async with page.expect_response(lambda response: response.url == 'http://127.0.0.1:3000/api/email-verification/send'
+    async with page.expect_response(lambda response: response.url == API + '/api/email-verification/send'
                                     and response.request.method == 'POST') as sent:
         await dialog.get_by_role('button', name=re.compile(r'^Direct Sign up')).click()
     assert (await sent.value).ok
@@ -50,7 +51,7 @@ async def verify_signup(browser):
     assert message['to'] == ['browser-otp@example.test']
     code = re.search(r'\b\d{6}\b', message['text']).group()
     await dialog.get_by_label('Verification code').fill(code)
-    async with page.expect_response(lambda response: response.url == 'http://127.0.0.1:3000/api/email-verification/verify'
+    async with page.expect_response(lambda response: response.url == API + '/api/email-verification/verify'
                                     and response.request.method == 'POST') as verified:
         await dialog.get_by_role('button', name='Verify email').click()
     assert (await verified.value).ok
@@ -75,6 +76,61 @@ async def verify_signup(browser):
     }''')
     await returning.close()
     print('PASS cross-origin signup, test OTP verification, and returning login')
+
+
+async def verify_file_history(page):
+    await page.goto(FRONTEND + '/project.html?id=browser-test')
+    await page.locator('.CodeMirror').wait_for()
+    for ext in ['py', 'c', 'cpp', 'java', 'js', 'rs', 'html']:
+        name = 'History.' + ext
+        await page.get_by_title('New file', exact=True).first.click()
+        await page.locator('#modal-file-name').fill(name)
+        await page.get_by_role('button', name='Create ↗').click()
+        await expect(page.locator('.tree-name', has_text=name).first).to_be_visible()
+        initial = '<form><input><button>Run</button><output></output></form><script>document.forms[0].onsubmit=e=>{e.preventDefault();document.querySelector("output").textContent=document.querySelector("input").value}</script>' if ext == 'html' else 'first'
+        if os.environ.get('ROTSAC_TEST_DOCKER') == '1' and ext != 'html':
+            initial = {
+                'py': 'print(sum(map(int, input().split())))',
+                'js': "let s='';process.stdin.on('data', x=>s+=x);process.stdin.on('end',()=>console.log(s.trim().split(/\\s+/).map(Number).reduce((a,b)=>a+b,0)))",
+                'c': '#include <stdio.h>\nint main(){int a,b;scanf("%d%d",&a,&b);printf("%d",a+b);}',
+                'cpp': '#include <iostream>\nint main(){int a,b;std::cin>>a>>b;std::cout<<a+b;}',
+                'java': 'import java.util.*;public class History{public static void main(String[] args){Scanner s=new Scanner(System.in);System.out.println(s.nextInt()+s.nextInt());}}',
+                'rs': 'use std::io::{self,Read};fn main(){let mut s=String::new();io::stdin().read_to_string(&mut s).unwrap();println!("{}",s.split_whitespace().map(|x|x.parse::<i32>().unwrap()).sum::<i32>());}',
+            }[ext]
+            await page.locator('.CodeMirror').evaluate('(e, text) => e.CodeMirror.setValue(text)', initial)
+            if not await page.locator('#run-stdin-area').is_visible():
+                await page.locator('.editor-terminal-strip').click()
+            await page.locator('#run-stdin-area').fill('10 20')
+            await page.get_by_title('Run the selected file', exact=False).click()
+            await expect(page.locator('.terminal-line.line-stdout').last).to_have_text('30', timeout=35000)
+            await page.get_by_title('Close Terminal Panel').click()
+        for revision, content in enumerate([initial, 'second'], 1):
+            await page.locator('.CodeMirror').evaluate('(e, text) => e.CodeMirror.setValue(text)', content)
+            await page.locator('.primary-save').click()
+            await expect(page.get_by_text(f'Revision r{revision} saved.', exact=True).last).to_be_visible()
+        await page.locator('button.side-link', has_text='Revisions').evaluate('(e) => e.click()')
+        row = page.locator('#history-list .version-row', has_text='r001')
+        await row.get_by_role('button').click()
+        await expect(page.locator('.file-dialog .review-diff')).to_contain_text('second')
+        await page.get_by_role('button', name='Restore as new revision ↗').click()
+        await expect(page.locator('#history-list')).to_contain_text('r003')
+        await page.locator('button.side-link', has_text='File explorer').evaluate('(e) => e.click()')
+        await page.locator('.project-sidebar-actions button', has_text='Rename').click()
+        await page.locator('#modal-file-name').fill('Saved.' + ext)
+        await page.get_by_role('button', name='Rename ↗').click()
+        await page.reload()
+        await page.locator('.tree-name', has_text='Saved.' + ext).first.click()
+        assert await page.locator('.CodeMirror').evaluate('(e) => e.CodeMirror.getValue()') == initial
+        if ext == 'html':
+            await page.get_by_title('Run the selected file', exact=False).click()
+            frame = page.frame_locator('iframe.run-preview')
+            await frame.locator('input').fill('hello')
+            await frame.locator('button').click()
+            await expect(frame.locator('output')).to_have_text('hello')
+        page.once('dialog', lambda dialog: dialog.accept())
+        await page.locator('.project-sidebar-actions button', has_text='Trash').click()
+        await expect(page.locator('.tree-name', has_text='Saved.' + ext)).to_have_count(0)
+        print('PASS history, compare, restore, rename, reload and trash', ext)
 
 
 async def main():
@@ -199,6 +255,7 @@ async def main():
         await expect(editor.get_by_text('Browser review · approved')).to_be_visible()
         await editor.get_by_role('button', name='Mark as read').click()
         await expect(editor.get_by_text('No unread notifications.')).to_be_visible()
+        await verify_file_history(owner)
         await browser.close()
         print('PASS owner, two contributors and mobile viewer, Save and Ctrl+S open review, approved code changes only after merge')
 

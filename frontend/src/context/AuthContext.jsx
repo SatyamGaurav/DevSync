@@ -11,9 +11,9 @@ import {
   signOut,
   updateProfile,
   sendPasswordResetEmail,
-  deleteUser,
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   serverTimestamp
 } from '../services/firebase';
@@ -25,8 +25,11 @@ const DEMO_STORAGE_KEY = 'rotsac-dev-user';
 
 async function canUseAccount(account) {
   const {signInProvider, claims} = await account.getIdTokenResult();
-  if (signInProvider === 'google.com' && claims.email_verified === true) return true;
-  const access = await getDoc(doc(db, 'emailAccess', account.uid));
+  if (signInProvider === 'google.com') {
+    return claims.email_verified === true && (await getDocFromServer(doc(db, 'users', account.uid))).exists();
+  }
+  if (signInProvider !== 'password') return false;
+  const access = await getDocFromServer(doc(db, 'emailAccess', account.uid));
   return Boolean(account.email && access.data()?.email === account.email);
 }
 
@@ -51,16 +54,13 @@ export function AuthProvider({ children }) {
     }
     try {
       const data = await apiFetch('/api/me');
-      if (data?.memberId) {
+      if (auth?.currentUser === currentUser && data?.memberId) {
         setMemberId(data.memberId);
         return data.memberId;
       }
     } catch {
-      if (isFirebaseConfigured) { setMemberId(null); return null; }
-      // Fallback local member ID
-      const fallback = `${(currentUser.displayName || 'creator').toLowerCase().replace(/[^a-z0-9]/g, '_')}_${currentUser.uid.slice(-6)}`;
-      setMemberId(fallback);
-      return fallback;
+      if (auth?.currentUser === currentUser) setMemberId(null);
+      return null;
     }
   }, []);
 
@@ -81,15 +81,6 @@ export function AuthProvider({ children }) {
       });
       return () => unsubscribe();
     } else {
-      // Offline/Local demo mode: load cached or initialize guest creator
-      try {
-        const stored = localStorage.getItem(DEMO_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          setUser(parsed);
-          setMemberId(parsed.memberId || 'creator_000001');
-        }
-      } catch {}
       setLoading(false);
     }
   }, [fetchMemberId]);
@@ -103,18 +94,7 @@ export function AuthProvider({ children }) {
       await fetchMemberId(res.user);
       return res.user;
     } else {
-      // Demo direct login
-      const name = email.split('@')[0] || 'Creator';
-      const demoUser = {
-        uid: 'demo_' + Math.random().toString(36).slice(2, 10),
-        displayName: name,
-        email,
-        memberId: `${name.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${String(Math.floor(100000 + Math.random() * 900000))}`
-      };
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
-      setUser(demoUser);
-      setMemberId(demoUser.memberId);
-      return demoUser;
+      throw new Error('Configure Firebase authentication to sign in.');
     }
   };
 
@@ -125,16 +105,7 @@ export function AuthProvider({ children }) {
       await updateProfile(res.user, {displayName: cleanName});
       return {verificationRequired: true};
     } else {
-      const demoUser = {
-        uid: 'demo_' + Math.random().toString(36).slice(2, 10),
-        displayName: cleanName,
-        email,
-        memberId: `${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${String(Math.floor(100000 + Math.random() * 900000))}`
-      };
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
-      setUser(demoUser);
-      setMemberId(demoUser.memberId);
-      return demoUser;
+      throw new Error('Configure Firebase authentication to sign in.');
     }
   };
 
@@ -150,60 +121,29 @@ export function AuthProvider({ children }) {
     await fetchMemberId(account);
   };
 
-  const loginDirect = async (name = 'Creator', email = '') => {
-    if (isFirebaseConfigured) throw new Error('For cloud access, sign in with email or Google.');
-    const cleanName = (name || '').trim() || 'Creator';
-    const cleanEmail = (email || '').trim() || `${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '')}@rotsac.local`;
-    const memId = `${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${String(Math.floor(100000 + Math.random() * 900000))}`;
-    const directUser = {
-      uid: 'direct_' + Math.random().toString(36).slice(2, 10),
-      displayName: cleanName,
-      email: cleanEmail,
-      memberId: memId,
-      isDirect: true
-    };
-    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(directUser));
-    setUser(directUser);
-    setMemberId(memId);
-    return directUser;
-  };
-
   const loginGoogle = async (isSignup = false) => {
     if (isFirebaseConfigured && auth) {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       const res = await signInWithPopup(auth, provider);
       const ref = doc(db, 'users', res.user.uid);
-      const existing = await getDoc(ref);
+      const existing = await getDocFromServer(ref);
 
       if (!isSignup && !existing.exists()) {
         await signOut(auth);
-        throw new Error('No RotSac account found with this Google account. Sign up first.');
+        throw Object.assign(new Error('Create a RotSac account to continue with Google.'), {code: 'registration-required'});
       }
 
       if (isSignup && !existing.exists()) {
-        await setDoc(ref, {
-          email: res.user.email || '',
-          displayName: res.user.displayName || 'RotSac Member',
-          createdAt: serverTimestamp()
-        });
+        await apiFetch('/api/google-registration', {method: 'POST', body: {}});
       }
 
+      if (auth.currentUser !== res.user || !await canUseAccount(res.user)) throw new Error('Google registration could not be confirmed.');
       setUser(res.user);
       await fetchMemberId(res.user);
       return res.user;
     } else {
-      // Demo Google login
-      const demoUser = {
-        uid: 'google_demo_' + Math.random().toString(36).slice(2, 10),
-        displayName: 'Google Member',
-        email: 'member@google.local',
-        memberId: `member_${String(Math.floor(100000 + Math.random() * 900000))}`
-      };
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
-      setUser(demoUser);
-      setMemberId(demoUser.memberId);
-      return demoUser;
+      throw new Error('Configure Firebase authentication to sign in.');
     }
   };
 
@@ -240,13 +180,6 @@ export function AuthProvider({ children }) {
       }
     }
 
-    try {
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(updated));
-      if (user?.uid) {
-        localStorage.setItem(`rotsac-profile-${user.uid}`, JSON.stringify(updated));
-      }
-    } catch {}
-
     setUser(updated);
     return updated;
   };
@@ -254,9 +187,11 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     if (isFirebaseConfigured && auth) {
       await signOut(auth);
-    } else {
-      localStorage.removeItem(DEMO_STORAGE_KEY);
     }
+    if (user?.uid) localStorage.removeItem(`rotsac-profile-${user.uid}`);
+    localStorage.removeItem('rotsac-auth-token');
+    localStorage.removeItem(DEMO_STORAGE_KEY);
+    sessionStorage.removeItem('rotsac-gh-token');
     setUser(null);
     setMemberId(null);
   };
@@ -265,7 +200,7 @@ export function AuthProvider({ children }) {
     if (isFirebaseConfigured && auth) {
       await sendPasswordResetEmail(auth, email.trim());
     } else {
-      await new Promise(r => setTimeout(r, 400));
+      throw new Error('Configure Firebase authentication to reset your password.');
     }
   };
 
@@ -280,7 +215,6 @@ export function AuthProvider({ children }) {
         signup,
         sendEmailCode,
         verifyEmailCode,
-        loginDirect,
         loginGoogle,
         logout,
         resetPassword,

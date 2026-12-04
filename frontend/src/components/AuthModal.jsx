@@ -3,10 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
 export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }) {
-  const { login, signup, sendEmailCode, verifyEmailCode, loginDirect, loginGoogle, resetPassword, isConfigured } = useAuth();
+  const { login, signup, sendEmailCode, verifyEmailCode, loginGoogle, resetPassword } = useAuth();
   const { toast } = useToast();
 
-  const [mode, setMode] = useState(isConfigured && initialMode === 'direct' ? 'login' : initialMode); // 'login' | 'signup' | 'direct' | 'forgot'
+  const [mode, setMode] = useState(initialMode === 'direct' ? 'login' : initialMode); // 'login' | 'signup' | 'direct' | 'forgot'
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -18,30 +18,10 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
 
   if (!isOpen) return null;
 
-  const handleDirectAccess = async (e) => {
-    e?.preventDefault();
-    setBusy(true);
-    setStatus({ message: 'Entering directly…', error: false });
-    try {
-      const chosenName = name.trim() || 'Creator';
-      await loginDirect(chosenName);
-      toast(`Signed in directly as ${chosenName}.`, 'success');
-      onClose();
-      onSuccess?.();
-    } catch (err) {
-      setStatus({ message: err.message, error: true });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setStatus({ message: '', error: false });
 
-    if (mode === 'direct') {
-      return handleDirectAccess(e);
-    }
 
     if (mode === 'signup' && password !== confirmPassword) {
       setStatus({ message: 'Passwords do not match.', error: true });
@@ -123,6 +103,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
       onClose();
       onSuccess?.();
     } catch (err) {
+      if (err.code === 'registration-required') setMode('signup');
       setStatus({ message: err.message, error: true });
     } finally {
       setBusy(false);
@@ -139,13 +120,12 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
         <div className="auth-dialog-head">
           <span className="auth-kicker">ROTSAC ACCOUNT ✳</span>
           <h2 className="auth-title">
-            {mode === 'verify' ? 'Verify your email.' : mode === 'login' ? 'Welcome back.' : mode === 'direct' ? 'Instant Access.' : mode === 'forgot' ? 'Reset password.' : 'Welcome to RotSac.'}
+            {mode === 'verify' ? 'Verify your email.' : mode === 'login' ? 'Welcome back.' : mode === 'forgot' ? 'Reset password.' : 'Welcome to RotSac.'}
           </h2>
           <p className="auth-subtitle">
             {mode === 'verify' ? `Enter the six-digit code sent to ${email.trim()}.` : mode === 'login'
               ? 'Sign in directly with your email and password.'
-              : mode === 'direct'
-              ? 'Jump directly into your workspace without Google OAuth or email passwords.'
+
               : mode === 'forgot'
               ? 'Enter your email to receive a password reset link.'
               : 'Create your account directly and start building.'}
@@ -168,13 +148,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
             >
               Log in
             </button>
-            {!isConfigured && <button
-              type="button"
-              className={`auth-tab ${mode === 'direct' ? 'is-active' : ''}`}
-              onClick={() => { setMode('direct'); setStatus({ message: '', error: false }); }}
-            >
-              ⚡ Instant Direct
-            </button>}
+
           </div>
         )}
 
@@ -192,34 +166,6 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
               setCode('');
               setStatus({message: '', error: false});
             }}>Back to login</button>
-          </form>
-        ) : mode === 'direct' ? (
-          <form onSubmit={handleDirectAccess} className="auth-form-body">
-            <div className="form-group">
-              <label className="field-label" htmlFor="auth-direct-name">Your Display Name</label>
-              <input
-                id="auth-direct-name"
-                className="form-input"
-                type="text"
-                placeholder="e.g. Satyam Gaurav or Guest Creator"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                autoFocus
-              />
-              <small style={{ color: 'var(--text-dim)', marginTop: 6, display: 'block', fontSize: 12, lineHeight: 1.4 }}>
-                Instant access without Google or email registration. Your collaboration Member ID will be assigned directly.
-              </small>
-            </div>
-
-            {status.message && (
-              <p className={`form-feedback ${status.error ? 'is-error' : 'is-success'}`} role="alert">
-                {status.message}
-              </p>
-            )}
-
-            <button type="submit" className="dark-btn wide-btn" disabled={busy}>
-              {busy ? 'Opening…' : 'Enter RotSac Directly ⚡'}
-            </button>
           </form>
         ) : (
           <form onSubmit={handleSubmit} className="auth-form-body">
@@ -336,16 +282,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
                   <span>{mode === 'login' ? 'Log in with Google' : 'Sign up with Google'}</span>
                 </button>
 
-                {!isConfigured && <button
-                  type="button"
-                  className="soft-btn wide-btn"
-                  style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 13 }}
-                  onClick={handleDirectAccess}
-                  disabled={busy}
-                >
-                  <span>⚡</span>
-                  <span>Instant Direct Access (No Password or Google)</span>
-                </button>}
+
               </>
             )}
 
@@ -364,11 +301,9 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
 
         <div className="auth-footnote">
           {mode === 'login' ? (
-            <p>New to RotSac? <button type="button" onClick={() => setMode('signup')}>Direct Sign up</button>{!isConfigured && <> · <button type="button" onClick={() => setMode('direct')}>Instant Access</button></>}</p>
+            <p>New to RotSac? <button type="button" onClick={() => setMode('signup')}>Direct Sign up</button></p>
           ) : mode === 'signup' ? (
-            <p>Already have an account? <button type="button" onClick={() => setMode('login')}>Direct Log in</button>{!isConfigured && <> · <button type="button" onClick={() => setMode('direct')}>Instant Access</button></>}</p>
-          ) : mode === 'direct' ? (
-            <p>Prefer email and password? <button type="button" onClick={() => setMode('login')}>Direct Log in</button> or <button type="button" onClick={() => setMode('signup')}>Sign up</button></p>
+            <p>Already have an account? <button type="button" onClick={() => setMode('login')}>Direct Log in</button></p>
           ) : null}
         </div>
       </div>

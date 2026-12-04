@@ -7,7 +7,7 @@ const COMPILERS = new Map([
 ]);
 
 export function usesPublicCompiler(language, isolatedOnly = false) {
-  return (isolatedOnly || import.meta.env.PROD) && COMPILERS.has(language);
+  return COMPILERS.has(language) && (isolatedOnly || import.meta.env.PROD || import.meta.env.VITE_LOCAL_CONTAINER_RUNNER !== 'true');
 }
 
 function outputLines(lines) {
@@ -52,9 +52,9 @@ export async function runInCompilerExplorer(language, name, source, stdin, signa
   if (typeof result.code !== 'number') throw new Error('Compiler Explorer returned no execution result.');
   if (result.timedOut || result.buildResult?.timedOut) throw new Error('Compiler Explorer execution timed out.');
   return {
-    stdout: outputLines(result.stdout),
-    stderr: outputLines(result.stderr),
-    compileOutput: outputLines(result.buildResult?.stdout) + outputLines(result.buildResult?.stderr),
+    stdout: result.didExecute ? outputLines(result.stdout) : '',
+    stderr: result.didExecute ? outputLines(result.stderr) : '',
+    compileOutput: outputLines(result.buildResult?.stdout) + outputLines(result.buildResult?.stderr) + (result.didExecute ? '' : outputLines(result.stdout) + outputLines(result.stderr)),
     completed: result.didExecute === true && result.code === 0,
     exitCode: result.code,
     didExecute: result.didExecute === true
