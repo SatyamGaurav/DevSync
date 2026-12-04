@@ -11,6 +11,23 @@ function digest(secret, ...parts) {
   return createHmac('sha256', secret).update(JSON.stringify(parts)).digest('hex');
 }
 
+const providerCodes = new Set([
+  'invalid_api_key', 'restricted_api_key', 'missing_api_key', 'validation_error',
+  'invalid_from_address', 'rate_limit_exceeded', 'daily_quota_exceeded',
+  'monthly_quota_exceeded', 'application_error', 'internal_server_error'
+]);
+
+function deliveryError(status, reason) {
+  // Only fixed classifications reach the log. Provider messages may contain addresses.
+  console.warn('[OTP] Email delivery failed', {status, reason});
+  const message = status === 429
+    ? 'Email delivery is temporarily rate-limited. Try again later.'
+    : status === 401 || status === 403 || status === 422
+      ? 'The email service rejected this verification email. Contact RotSac support.'
+      : 'Verification email delivery is temporarily unavailable. Try again shortly.';
+  return Object.assign(fail(503, message), {publicMessage: message});
+}
+
 async function deliver({email, code}) {
   const {RESEND_API_KEY: key, ROTSAC_OTP_FROM: from} = process.env;
   if (!key || !from) throw fail(503, 'Verification email delivery is not configured.');
@@ -24,9 +41,17 @@ async function deliver({email, code}) {
       signal: AbortSignal.timeout(10_000)
     });
   } catch {
-    throw fail(503, 'Verification email could not be sent. Try again shortly.');
+    throw deliveryError(0, 'connection_failed');
   }
-  if (!response.ok) throw fail(503, 'Verification email could not be sent. Try again shortly.');
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    let reason = providerCodes.has(body?.name) ? body.name : 'provider_rejected';
+    if (typeof body?.message === 'string') {
+      if (/only send testing emails/i.test(body.message)) reason = 'testing_recipient_restriction';
+      else if (/domain.*not verified/i.test(body.message)) reason = 'sender_domain_unverified';
+    }
+    throw deliveryError(response.status, reason);
+  }
 }
 
 function createEmailOtp({database, secret, sendEmail, clock = Date.now}) {
@@ -64,7 +89,17 @@ function createEmailOtp({database, secret, sendEmail, clock = Date.now}) {
         expires: now + 5 * minute, expiresAt: new Date(now + 5 * minute), resendAfter: now + minute, attempts: 0});
       return true;
     });
-    if (sent) await sendEmail({email, code});
+    if (sent) {
+      try {
+        await sendEmail({email, code});
+      } catch (error) {
+        await database.runTransaction(async tx => {
+          const current = await tx.get(challenge);
+          if (current.data()?.generation === generation) tx.delete(challenge);
+        });
+        throw error;
+      }
+    }
     return {verificationRequired: sent};
   }
 
@@ -95,4 +130,4 @@ function createEmailOtp({database, secret, sendEmail, clock = Date.now}) {
 
 const emailOtp = () => createEmailOtp({database: db, secret: process.env.ROTSAC_OTP_SECRET, sendEmail: deliver});
 
-module.exports = {createEmailOtp, emailOtp};
+module.exports = {createEmailOtp, emailOtp, deliver};

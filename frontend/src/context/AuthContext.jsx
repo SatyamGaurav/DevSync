@@ -11,7 +11,7 @@ import {
   signOut,
   updateProfile,
   sendPasswordResetEmail,
-  deleteUser,
+  getDocFromServer,
   doc,
   getDoc,
   setDoc,
@@ -25,8 +25,10 @@ const DEMO_STORAGE_KEY = 'rotsac-dev-user';
 
 async function canUseAccount(account) {
   const {signInProvider, claims} = await account.getIdTokenResult();
-  if (signInProvider === 'google.com' && claims.email_verified === true) return true;
-  const access = await getDoc(doc(db, 'emailAccess', account.uid));
+  if (signInProvider === 'google.com' && claims.email_verified === true) {
+    return (await getDocFromServer(doc(db, 'users', account.uid))).exists();
+  }
+  const access = await getDocFromServer(doc(db, 'emailAccess', account.uid));
   return Boolean(account.email && access.data()?.email === account.email);
 }
 
@@ -41,6 +43,7 @@ async function initializeProfile(account) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [memberId, setMemberId] = useState(null);
+  const [pendingEmail, setPendingEmail] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Fetch or initialize memberId from backend
@@ -67,6 +70,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (isFirebaseConfigured && auth) {
       const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+        setUser(null);
+        setMemberId(null);
         let authorized = false;
         try {
           authorized = currentUser ? await canUseAccount(currentUser) : false;
@@ -74,6 +79,7 @@ export function AuthProvider({ children }) {
           // A failed access check must not unlock the workspace.
         }
         if (auth.currentUser !== currentUser) return;
+        setPendingEmail(!authorized && currentUser?.providerData.some(p => p.providerId === 'password') ? currentUser.email : null);
         setUser(authorized ? currentUser : null);
         if (authorized) await fetchMemberId(currentUser);
         else setMemberId(null);
@@ -145,7 +151,9 @@ export function AuthProvider({ children }) {
     if (!account) throw new Error('Sign in again to verify your email.');
     await apiFetch('/api/email-verification/verify', {method: 'POST', body: {code}});
     if (auth.currentUser !== account || !await canUseAccount(account)) throw new Error('Sign in again to finish verification.');
+    await account.getIdToken(true);
     await initializeProfile(account);
+    setPendingEmail(null);
     setUser(account);
     await fetchMemberId(account);
   };
@@ -189,6 +197,8 @@ export function AuthProvider({ children }) {
         });
       }
 
+      if (auth.currentUser !== res.user || !await canUseAccount(res.user)) throw new Error('Sign in again to continue.');
+      setPendingEmail(null);
       setUser(res.user);
       await fetchMemberId(res.user);
       return res.user;
@@ -257,6 +267,7 @@ export function AuthProvider({ children }) {
     } else {
       localStorage.removeItem(DEMO_STORAGE_KEY);
     }
+    setPendingEmail(null);
     setUser(null);
     setMemberId(null);
   };
@@ -275,6 +286,7 @@ export function AuthProvider({ children }) {
         user,
         memberId,
         loading,
+        pendingEmail,
         isConfigured: isFirebaseConfigured,
         login,
         signup,

@@ -19,7 +19,7 @@ globalThis.fetch = async (url, settings) => {
 };
 
 const require = createRequire(new URL('../../backend/package.json', import.meta.url));
-const {db} = require('./src/config/firebase');
+const {admin, db} = require('./src/config/firebase');
 const {createEmailOtp} = require('./src/services/emailOtp');
 const server = require('./src/app').listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -27,10 +27,12 @@ const base = `http://127.0.0.1:${server.address().port}/api`;
 
 try {
   const email = 'otp@example.test';
-  const signup = await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
+  const register = () => fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key`, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({email, password: 'test-only-password', returnSecureToken: true})
   });
+  const signup = await register();
+  assert.equal((await register()).status, 400);
   assert.equal(signup.status, 200);
   const {idToken, localId: uid} = await signup.json();
   await db.doc(`users/${uid}`).set({email, displayName: 'OTP test'});
@@ -56,11 +58,24 @@ try {
   assert.equal((await call('/email-verification/verify', {code})).status, 400);
   assert.equal((await call('/me')).status, 200);
 
+  await admin.auth().deleteUser(uid);
+  assert.equal((await call('/me')).status, 401);
+  const replacement = await register();
+  assert.equal(replacement.status, 200);
+  const newAccount = await replacement.json();
+  assert.notEqual(newAccount.localId, uid);
+  assert.equal((await call('/me', undefined, newAccount.idToken)).status, 403);
+  assert.equal((await call('/email-verification/verify', {code}, newAccount.idToken)).status, 400);
+
   let now = Date.now();
   let newestCode;
   const service = createEmailOtp({database: db, secret: process.env.ROTSAC_OTP_SECRET, clock: () => now,
     sendEmail: async ({code: value}) => { newestCode = value; }});
   const user = {uid: 'expiry-test', email: 'expiry@example.test'};
+  const failing = createEmailOtp({database: db, secret: process.env.ROTSAC_OTP_SECRET,
+    sendEmail: async () => { throw new Error('Delivery unavailable'); }});
+  await assert.rejects(failing.send({uid: 'delivery-test', email}, 'source'), /Delivery unavailable/);
+  assert.equal((await db.doc('emailOtpChallenges/delivery-test').get()).exists, false);
   await service.send(user, 'source');
   now += 300_000;
   await assert.rejects(service.verify(user, 'source', newestCode), /expired/i);

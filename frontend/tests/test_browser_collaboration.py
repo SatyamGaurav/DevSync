@@ -49,7 +49,12 @@ async def verify_signup(browser):
     message = json.loads(Path(os.environ['ROTSAC_TEST_MAIL']).read_text())
     assert message['to'] == ['browser-otp@example.test']
     code = re.search(r'\b\d{6}\b', message['text']).group()
-    await dialog.get_by_label('Verification code').fill(code)
+    await page.goto(FRONTEND + '/dashboard.html')
+    await expect(dialog.get_by_role('heading', name='Verify your email.')).to_be_visible()
+    await page.goto(FRONTEND + '/project.html?id=browser-test')
+    await expect(dialog.get_by_role('heading', name='Verify your email.')).to_be_visible()
+    await expect(page.locator('.CodeMirror')).to_have_count(0)
+    await dialog.get_by_label('Code digit 1').fill(code)
     async with page.expect_response(lambda response: response.url == 'http://127.0.0.1:3000/api/email-verification/verify'
                                     and response.request.method == 'POST') as verified:
         await dialog.get_by_role('button', name='Verify email').click()

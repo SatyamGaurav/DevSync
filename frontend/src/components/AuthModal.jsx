@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
 export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }) {
-  const { login, signup, sendEmailCode, verifyEmailCode, loginDirect, loginGoogle, resetPassword, isConfigured } = useAuth();
+  const { pendingEmail, logout, login, signup, sendEmailCode, verifyEmailCode, loginDirect, loginGoogle, resetPassword, isConfigured } = useAuth();
   const { toast } = useToast();
 
-  const [mode, setMode] = useState(isConfigured && initialMode === 'direct' ? 'login' : initialMode); // 'login' | 'signup' | 'direct' | 'forgot'
+  const [selectedMode, setMode] = useState(isConfigured && initialMode === 'direct' ? 'login' : initialMode); // 'login' | 'signup' | 'direct' | 'forgot'
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -15,6 +15,23 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState({ message: '', error: false });
+
+  const mode = pendingEmail ? 'verify' : selectedMode;
+  const inputs = useRef([]);
+  const [until, setUntil] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const remaining = Math.max(0, Math.ceil((until - now) / 1000));
+  useEffect(() => {
+    if (!remaining) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [until, Boolean(remaining)]);
+  const requestCode = async () => {
+    await sendEmailCode();
+    setNow(Date.now());
+    setUntil(Date.now() + 60000);
+  };
+  const close = () => { if (!busy && mode !== 'verify') onClose(); };
 
   if (!isOpen) return null;
 
@@ -83,7 +100,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
         setMode('verify');
         setPassword('');
         setConfirmPassword('');
-        await sendEmailCode();
+        await requestCode();
         setStatus({message: 'A six-digit code was sent to your email.', error: false});
         return;
       }
@@ -104,7 +121,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
   const resend = async () => {
     setBusy(true);
     try {
-      await sendEmailCode();
+      await requestCode();
       setCode('');
       setStatus({message: 'A new code was sent to your email.', error: false});
     } catch (error) {
@@ -130,9 +147,9 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="modal-backdrop" onClick={close} role="dialog" aria-modal="true">
       <div className="auth-dialog-card" onClick={e => e.stopPropagation()}>
-        <button type="button" className="dialog-x" onClick={onClose} aria-label="Close dialog">
+        <button type="button" hidden={busy || mode === 'verify'} className="dialog-x" onClick={close} aria-label="Close dialog">
           ×
         </button>
 
@@ -142,7 +159,7 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
             {mode === 'verify' ? 'Verify your email.' : mode === 'login' ? 'Welcome back.' : mode === 'direct' ? 'Instant Access.' : mode === 'forgot' ? 'Reset password.' : 'Welcome to RotSac.'}
           </h2>
           <p className="auth-subtitle">
-            {mode === 'verify' ? `Enter the six-digit code sent to ${email.trim()}.` : mode === 'login'
+            {mode === 'verify' ? `Enter the six-digit code for ${pendingEmail || email.trim()}.` : mode === 'login'
               ? 'Sign in directly with your email and password.'
               : mode === 'direct'
               ? 'Jump directly into your workspace without Google OAuth or email passwords.'
@@ -180,18 +197,39 @@ export function AuthModal({ isOpen, onClose, initialMode = 'signup', onSuccess }
 
         {mode === 'verify' ? (
           <form onSubmit={handleSubmit} className="auth-form">
-            <label htmlFor="auth-otp">Verification code</label>
-            <input id="auth-otp" className="form-input" inputMode="numeric" autoComplete="one-time-code"
-              pattern="[0-9]{6}" maxLength={6} required value={code}
-              onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
+            <div role="group" aria-label="Verification code">
+              <p>Verification code</p>
+              <div style={{display: 'flex', gap: 6}}>
+                {Array.from({length: 6}, (_, i) => <input key={i}
+                  ref={el => { inputs.current[i] = el; }}
+                  aria-label={`Code digit ${i + 1}`} className="form-input"
+                  style={{minWidth: 0, paddingInline: 0, textAlign: 'center'}}
+                  inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'}
+                  autoFocus={i === 0} value={code[i] || ''}
+                  onFocus={event => event.target.select()}
+                  onKeyDown={event => {
+                    if (event.key === 'Backspace' && !code[i] && i) inputs.current[i - 1].focus();
+                  }}
+                  onChange={event => {
+                    const digits = event.target.value.replace(/\D/g, '');
+                    const start = Math.min(i, code.length);
+                    const next = (code.slice(0, start) + digits + code.slice(start + Math.max(1, digits.length))).slice(0, 6);
+                    setCode(next);
+                    if (digits) inputs.current[Math.min(5, start + digits.length)].focus();
+                  }} />)}
+              </div>
+            </div>
             {status.message && <p role={status.error ? 'alert' : 'status'}>{status.message}</p>}
-            <button className="dark-btn wide-btn" type="submit" disabled={busy || code.length !== 6}>Verify email</button>
-            <button className="soft-btn" type="button" disabled={busy} onClick={resend}>Resend code</button>
-            <button className="soft-btn" type="button" disabled={busy} onClick={() => {
-              setMode('login');
+            <button className="dark-btn wide-btn" type="submit" disabled={busy || code.length !== 6}>{busy ? 'Please wait…' : 'Verify email'}</button>
+            <button className="soft-btn" type="button" disabled={busy || remaining > 0} onClick={resend}>{remaining ? `Resend in ${remaining}s` : 'Resend code'}</button>
+            <button className="soft-btn" type="button" disabled={busy} onClick={async () => {
+              await logout();
+              setUntil(0);
+              setEmail('');
+              setMode('signup');
               setCode('');
               setStatus({message: '', error: false});
-            }}>Back to login</button>
+            }}>Restart signup</button>
           </form>
         ) : mode === 'direct' ? (
           <form onSubmit={handleDirectAccess} className="auth-form-body">
