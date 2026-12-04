@@ -1,6 +1,5 @@
 'use strict';
-const {db, production} = require('../config/firebase');
-const {validProjectId} = require('../services/invitations');
+const {production} = require('../config/firebase');
 const {executeCode, validateRun} = require('../services/runner');
 const {createCodeSession, attachStream, sendInput, stopSession} = require('../services/terminalSession');
 const authorizeProject = require('../models/projectAccess');
@@ -9,20 +8,8 @@ const activeRuns = new Map();
 async function execute(req, res) {
   if (production) return res.status(503).json({error:'Remote compilation disabled until a dedicated isolated execution service is configured.'});
   const input = validateRun(req.body);
-  let projectId = String(req.body?.projectId || '').trim();
-  if (!projectId || projectId === 'null' || projectId === 'undefined' || !validProjectId(projectId)) {
-    projectId = 'default_project';
-  }
-  req.params.projectId = projectId;
-  if (db && projectId !== 'default_project' && projectId !== 'rotsac-default') {
-    try {
-      await authorizeProject(req);
-    } catch (err) {
-      if (err.status !== 403 && err.status !== 404) {
-        throw err;
-      }
-    }
-  }
+  req.params.projectId = req.body?.projectId;
+  await authorizeProject(req);
 
   const count = activeRuns.get(req.user.uid) || 0;
   if (count >= 5) return res.status(429).json({error: 'Finish an existing execution before starting another.'});
@@ -33,7 +20,6 @@ async function execute(req, res) {
   res.on('close', onClose);
 
   try {
-    // Uses ultra-fast native execution with automatic docker fallback/selection
     const result = await executeCode(input, {signal: controller.signal});
     if (!res.headersSent && !res.destroyed) res.json(result);
   } finally {
@@ -45,28 +31,20 @@ async function execute(req, res) {
 }
 
 async function startSession(req, res) {
-  if (production) return res.status(503).json({error: 'Interactive compilation disabled in production.'});
+  if (production) return res.status(503).json({error: 'Interactive execution disabled in production.'});
   const input = validateRun(req.body);
-  let projectId = String(req.body?.projectId || '').trim();
-  if (!projectId || projectId === 'null' || projectId === 'undefined' || !validProjectId(projectId)) {
-    projectId = 'default_project';
-  }
-  req.params.projectId = projectId;
-  if (db && projectId !== 'default_project' && projectId !== 'rotsac-default') {
-    try {
-      await authorizeProject(req);
-    } catch (err) {
-      if (err.status !== 403 && err.status !== 404) throw err;
-    }
-  }
-  const session = createCodeSession({
-    uid: req.user.uid,
-    projectId,
-    lang: input.lang,
-    code: input.code,
-    stdin: input.stdin,
-    closeStdinAfterInitial: Boolean(req.body?.closeStdinAfterInitial)
-  });
+  req.params.projectId = req.body?.projectId;
+  await authorizeProject(req);
+  const uid = req.user.uid;
+  const count = activeRuns.get(uid) || 0;
+  if (count >= 5) return res.status(429).json({error: 'Finish an existing execution first.'});
+  activeRuns.set(uid, count + 1);
+  const session = createCodeSession({uid, projectId: req.params.projectId, input});
+  session.onFinish = () => {
+    const remaining = activeRuns.get(uid) - 1;
+    if (remaining) activeRuns.set(uid, remaining);
+    else activeRuns.delete(uid);
+  };
   res.json({sessionId: session.id});
 }
 

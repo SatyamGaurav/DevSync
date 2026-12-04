@@ -45,7 +45,7 @@ function highlightLines(source, filename, maxLine) {
   });
 }
 
-function Diff({ before, after, beforeLabel, afterLabel, changesOnly, filename }) {
+export function Diff({ before, after, beforeLabel, afterLabel, changesOnly, filename }) {
   const [visible, setVisible] = useState(400);
   const rows = useMemo(() => alignLines(before, after).filter(row => !changesOnly || row.changed),
     [before, after, changesOnly]);

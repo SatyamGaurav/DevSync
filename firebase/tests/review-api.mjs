@@ -35,42 +35,45 @@ try {
     project.collection('members').doc(viewer.uid).set({role: 'viewer'}),
     project.collection('members').doc(peer.uid).set({role: 'editor'})
   ]);
-  const node = project.collection('nodes').doc('main');
-  const review = project.collection('reviews');
-  const before = {
-    status: 'pending', contributorId: editor.uid, fileId: 'main',
-    filename: 'main.cpp', before: 'before', after: 'after', baseRevision: 1
-  };
-  await node.set({type: 'file', trashed: false, name: 'main.cpp', content: 'before', revision: 1});
-  await Promise.all(['approve', 'reject', 'conflict'].map(id => review.doc(id).set(before)));
+  let expectedNotices = 0;
+  for (const [language, filename] of Object.entries({python:'main.py', c:'main.c', cpp:'main.cpp', java:'Main.java', javascript:'index.js', rust:'main.rs', html:'index.html'})) {
+    const node = project.collection('nodes').doc(language);
+    const review = project.collection('reviews');
+    const before = {
+      status: 'pending', contributorId: editor.uid, fileId: language,
+      filename: filename, before: 'before', after: 'after', baseRevision: 1
+    };
+    await node.set({type: 'file', trashed: false, name: filename, content: 'before', revision: 1});
+    await Promise.all(['approve', 'reject', 'conflict'].map(id => review.doc(language + id).set(before)));
 
-  const decide = (token, id, decision, comment) => fetch(`${address}/api/projects/api-test/reviews/${id}/decision`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', ...(token ? {Authorization: `Bearer ${token}`} : {})},
-    body: JSON.stringify({decision, comment})
-  });
-  assert.equal((await decide(null, 'approve', 'approved')).status, 401);
-  assert.equal((await decide('invalid-token', 'approve', 'approved')).status, 401);
-  for (const member of [editor, viewer, peer]) {
-    assert.equal((await decide(member.token, 'approve', 'approved')).status, 403);
+    const decide = (token, id, decision, comment) => fetch(`${address}/api/projects/api-test/reviews/${language}${id}/decision`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', ...(token ? {Authorization: `Bearer ${token}`} : {})},
+      body: JSON.stringify({decision, comment})
+    });
+    assert.equal((await decide(null, 'approve', 'approved')).status, 401);
+    assert.equal((await decide('invalid-token', 'approve', 'approved')).status, 401);
+    for (const member of [editor, viewer, peer]) {
+      assert.equal((await decide(member.token, 'approve', 'approved')).status, 403);
+    }
+    assert.equal((await decide(owner.token, 'reject', 'rejected')).status, 400);
+    assert.equal((await decide(owner.token, 'reject', 'rejected', 'Incorrect output.')).status, 200);
+    assert.equal((await node.get()).data().content, 'before');
+
+    const responses = await Promise.all([
+      decide(owner.token, 'approve', 'approved'), decide(owner.token, 'approve', 'approved')
+    ]);
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+    assert.equal((await node.get()).data().content, 'after');
+    assert.equal((await node.get()).data().revision, 2);
+    assert.equal((await node.collection('versions').doc('review_' + language + 'approve').get()).data().contributorId, editor.uid);
+    assert.equal((await decide(owner.token, 'conflict', 'approved')).status, 409);
+    assert.equal((await review.doc(language + 'conflict').get()).data().status, 'pending');
+    const notices = await db.collection(`users/${editor.uid}/notifications`).get();
+    assert.equal(notices.size, expectedNotices += 2);
+    assert.ok(notices.docs.some(notice => notice.data().comment === 'Incorrect output.'));
+    assert.equal((await db.collection(`users/${viewer.uid}/notifications`).get()).size, 0);
   }
-  assert.equal((await decide(owner.token, 'reject', 'rejected')).status, 400);
-  assert.equal((await decide(owner.token, 'reject', 'rejected', 'Incorrect output.')).status, 200);
-  assert.equal((await node.get()).data().content, 'before');
-
-  const responses = await Promise.all([
-    decide(owner.token, 'approve', 'approved'), decide(owner.token, 'approve', 'approved')
-  ]);
-  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
-  assert.equal((await node.get()).data().content, 'after');
-  assert.equal((await node.get()).data().revision, 2);
-  assert.equal((await node.collection('versions').doc('review_approve').get()).data().contributorId, editor.uid);
-  assert.equal((await decide(owner.token, 'conflict', 'approved')).status, 409);
-  assert.equal((await review.doc('conflict').get()).data().status, 'pending');
-  const notices = await db.collection(`users/${editor.uid}/notifications`).get();
-  assert.equal(notices.size, 2);
-  assert.ok(notices.docs.some(notice => notice.data().comment === 'Incorrect output.'));
-  assert.equal((await db.collection(`users/${viewer.uid}/notifications`).get()).size, 0);
   console.log('PASS authenticated review API, role enforcement, concurrent approval, revision history, and recipient notifications');
 } finally {
   server.closeAllConnections();

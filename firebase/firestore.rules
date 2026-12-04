@@ -3,8 +3,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function loggedIn() {
       return request.auth != null && (
-        (request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com' && request.auth.token.email_verified == true)
-        || (request.auth.token.email is string &&
+        (request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com' && request.auth.token.email_verified == true && exists(/databases/$(database)/documents/users/$(request.auth.uid)))
+        || (request.auth.token.firebase.sign_in_provider == 'password' && request.auth.token.email is string &&
           get(/databases/$(database)/documents/emailAccess/$(request.auth.uid)).data.email == request.auth.token.email)
       );
     }
@@ -84,9 +84,9 @@ service cloud.firestore {
         (d.type == 'file' || d.content == '');
     }
     match /users/{uid} {
-      allow get: if isSelf(uid);
+      allow get: if request.auth != null && request.auth.uid == uid;
       allow list: if false;
-      allow create: if isSelf(uid) && request.resource.data.keys().hasOnly(['email','displayName','createdAt'])
+      allow create: if isSelf(uid) && request.auth.token.firebase.sign_in_provider == 'password' && request.resource.data.keys().hasOnly(['email','displayName','createdAt'])
         && request.resource.data.email == request.auth.token.email;
       // memberId is assigned and reserved atomically by the trusted Node Admin SDK.
       // The client cannot choose a memberId or alter one after provisioning.

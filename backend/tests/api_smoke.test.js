@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 
 // Use a fresh process with no credentials and a random port: never touch real Firebase.
-test('MVC API: health, auth, local project CRUD and JSON errors', {timeout: 20000}, async () => {
+test('MVC API: health, missing credentials, CORS and JSON errors', {timeout: 20000}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rotsac-api-test-'));
   const app = path.resolve(__dirname, '../src/app.js');
   const env = {...process.env, NODE_ENV: 'test', ALLOWED_ORIGINS: 'http://localhost:5173,https://rotsac-vgit.netlify.app'};
@@ -31,14 +31,8 @@ test('MVC API: health, auth, local project CRUD and JSON errors', {timeout: 2000
     assert.equal(health.status, 200);
     assert.equal((await health.json()).firebase, false);
     assert.equal((await fetch(origin + '/api/me')).status, 401);
-    assert.equal((await call('/api/me')).status, 200);
-    assert.equal((await call('/api/projects/smoke_project/sync', 'POST', {project: {name: 'Smoke'}, nodes: [{id:'node1'}]})).status, 200);
-    assert.equal((await (await call('/api/projects/smoke_project/sync')).json()).project.name, 'Smoke');
-    assert.equal((await call('/api/projects/smoke_project', 'PATCH', {name: 'Renamed'})).status, 200);
-    assert.equal((await (await call('/api/projects/smoke_project/sync')).json()).project.name, 'Renamed');
-    assert.equal((await (await call('/api/projects/smoke_project', 'DELETE')).json()).deleted, true);
-    assert.equal((await (await call('/api/projects/smoke_project/sync')).json()).project, null);
-    assert.equal((await call('/api/unknown')).status, 404);
+    assert.equal((await call('/api/me')).status, 503);
+    assert.equal((await call('/api/projects/smoke_project/sync', 'POST', {project: {name: 'Smoke'}})).status, 503);
     assert.equal((await fetch(origin + '/unknown')).status, 404);
     const cors = await fetch(origin + '/api/me', {method:'OPTIONS', headers:{Origin:'http://localhost:5173','Access-Control-Request-Method':'GET'}});
     assert.equal(cors.status, 204);

@@ -1,17 +1,10 @@
-import { auth } from '../services/firebase';
-import {
-  apiUrl,
-  startExecuteSession,
-  streamExecuteSession,
-  sendSessionStdin,
-  stopExecuteSession
-} from '../services/api';
+import { apiUrl, getAuthHeaders, startExecuteSession, streamExecuteSession, sendSessionStdin, stopExecuteSession } from '../services/api';
 import { runInBrowser } from './browserRunner';
 import { runInCompilerExplorer, usesPublicCompiler } from './compilerExplorer';
 
 const EXTENSIONS = {
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
-  py: 'python',
+  py: 'python', ts: 'typescript', mts: 'typescript', cts: 'typescript',
   cpp: 'cpp', cc: 'cpp', cxx: 'cpp', h: 'cpp', hpp: 'cpp',
   c: 'c',
   java: 'java',
@@ -35,7 +28,6 @@ export class CodeRunner {
     this.activeRun = null;
     this.disposeBrowser = null;
     this.activeController = null;
-    this.activeSessionId = null;
     this.capturedStdout = '';
   }
 
@@ -43,14 +35,22 @@ export class CodeRunner {
     return Boolean(this.activeRun);
   }
 
+  acceptsStdin() {
+    return Boolean(this.activeRun?.interactive);
+  }
+
   async sendStdin(text, eof = false) {
     if (!this.activeRun) return false;
-    if (this.activeSessionId) {
-      await sendSessionStdin(this.activeSessionId, text, eof);
+    if (this.activeRun.session) {
+      const run = this.activeRun;
+      const write = (run.inputWrite || run.session).then(() => run.session)
+        .then(id => sendSessionStdin(id, text, eof));
+      run.inputWrite = write.catch(() => {});
+      await write;
       return true;
     }
-    if (this.disposeBrowser?.sendStdin) {
-      this.disposeBrowser.sendStdin(text);
+    if (this.acceptsStdin() && this.disposeBrowser?.sendStdin) {
+      this.disposeBrowser.sendStdin(eof ? null : text);
       return true;
     }
     return false;
@@ -59,14 +59,9 @@ export class CodeRunner {
   stop(silent = false) {
     if (!this.activeRun) return;
 
+    this.activeRun.session?.then(stopExecuteSession).catch(() => {});
     this.disposeBrowser?.();
     this.disposeBrowser = null;
-
-    if (this.activeSessionId) {
-      const sid = this.activeSessionId;
-      this.activeSessionId = null;
-      stopExecuteSession(sid).catch(() => {});
-    }
 
     if (this.activeController) {
       try { this.activeController.abort(); } catch {}
@@ -112,7 +107,6 @@ export class CodeRunner {
     this.disposeBrowser?.();
     this.disposeBrowser = null;
     this.activeController = null;
-    this.activeSessionId = null;
 
     const finalStatus = (testPassed === false) ? 'TEST FAILED' : (isGood ? 'FINISHED' : 'ERROR');
     this.onStatusChange?.(finalStatus, false);
@@ -134,12 +128,18 @@ export class CodeRunner {
       return;
     }
 
+    if (lang === 'typescript' && (isolatedOnly || import.meta.env.PROD)) {
+      this.onOutput?.('TypeScript execution requires the local Node.js Docker runtime.\n', 'error');
+      this.onStatusChange?.('UNSUPPORTED', false);
+      return;
+    }
     const publicCompiler = usesPublicCompiler(lang, isolatedOnly);
     const browserPython = lang === 'python' && (isolatedOnly || import.meta.env.PROD || pythonRuntime === 'browser');
     const browserJs = lang === 'javascript' && (isolatedOnly || import.meta.env.PROD || jsRuntime === 'browser');
 
     const runId = Math.random().toString(36).slice(2);
     this.activeRun = { id: runId, lang, name, startTime: performance.now() };
+    this.activeRun.interactive = !isolatedOnly && !stdin && (browserJs || (!browserPython && !publicCompiler && !['html','css'].includes(lang)));
     this.capturedStdout = '';
     this.onStatusChange?.('RUNNING', true);
 
@@ -149,7 +149,7 @@ export class CodeRunner {
         ? 'Browser Pyodide (WASM)'
         : (lang === 'html' || lang === 'css')
           ? 'Live Preview'
-          : publicCompiler ? 'Compiler Explorer' : 'Interactive Terminal Runner';
+          : publicCompiler ? 'Compiler Explorer' : 'Isolated Docker runner';
 
     this.onOutput?.(`▶ Running ${name} (${lang.toUpperCase()}) · ${runtimeNote}\n`, 'info');
 
@@ -161,7 +161,7 @@ export class CodeRunner {
     }
 
     if (browserJs || browserPython) {
-      return this.runBrowser(lang, code, stdin, runId, !isolatedOnly);
+      return this.runBrowser(lang, code, stdin, runId, this.acceptsStdin());
     }
 
     if (publicCompiler) {
@@ -171,8 +171,8 @@ export class CodeRunner {
       this.finish('error', 'No isolated runtime is available for this file.');
       return;
     }
-    // Interactive streaming session on Node backend (supports live terminal stdin)
-    return this.runInteractive(lang, name, code, stdin, projectId, runId);
+    if (this.acceptsStdin()) return this.runInteractive(lang, name, code, projectId, runId);
+    return this.runRemote(lang, name, code, stdin, projectId, runId);
   }
 
   runBrowser(language, code, stdin, runId, interactive = false) {
@@ -194,75 +194,6 @@ export class CodeRunner {
       });
     } catch (error) {
       this.finish('error', error.message);
-    }
-  }
-
-  async runInteractive(lang, name, code, stdin, projectId, runId) {
-    const controller = new AbortController();
-    this.activeController = controller;
-
-    try {
-      const expected = this.getExpectedOutput?.();
-      const closeStdinAfterInitial = Boolean(expected && expected.trim() && stdin);
-      const { sessionId } = await startExecuteSession({
-        lang,
-        code,
-        stdin,
-        projectId: (projectId && projectId !== 'null' && projectId !== 'undefined') ? projectId : 'default_project',
-        closeStdinAfterInitial
-      });
-
-      if (!this.activeRun || this.activeRun.id !== runId) {
-        stopExecuteSession(sessionId).catch(() => {});
-        return;
-      }
-      this.activeSessionId = sessionId;
-
-      let compileOutput = '';
-      let exitCode = null;
-      let sawExit = false;
-
-      await streamExecuteSession(sessionId, {
-        signal: controller.signal,
-        onEvent: (ev) => {
-          if (!this.activeRun || this.activeRun.id !== runId) return;
-          if (ev.type === 'stdout') {
-            this.capturedStdout += ev.text;
-            this.onOutput?.(ev.text, 'stdout');
-          } else if (ev.type === 'stderr') {
-            this.onOutput?.(ev.text, 'stderr');
-          } else if (ev.type === 'compile_error') {
-            compileOutput += ev.text;
-            this.onOutput?.(ev.text + (ev.text.endsWith('\n') ? '' : '\n'), 'stderr', 'compilation');
-          } else if (ev.type === 'exit') {
-            sawExit = true;
-            exitCode = ev.exitCode;
-            this.onDiagnostics?.({ compileOutput, exitCode });
-            if (ev.stopped) {
-              this.finish('error', 'Process stopped.');
-            } else if (ev.exitCode !== 0) {
-              this.finish('error', `Process exited with code ${ev.exitCode}`);
-            } else {
-              const emptyOutput = !this.capturedStdout && !compileOutput;
-              this.finish('done', emptyOutput ? '[Program completed without output]' : '');
-            }
-          }
-        }
-      });
-
-      if (!sawExit && this.activeRun?.id === runId) {
-        this.finish('done');
-      }
-    } catch (err) {
-      if (!this.activeRun || this.activeRun.id !== runId) return;
-      if (err.name === 'AbortError') return;
-      // Fallback gracefully to browser sandbox for JS / Python if local backend is offline
-      const isOffline = /unreachable|timed out|Failed to fetch|disabled/i.test(err.message || '');
-      if (isOffline && (lang === 'javascript' || lang === 'python')) {
-        this.onOutput?.('Local backend unavailable — switching to browser sandbox.\n', 'info');
-        return this.runBrowser(lang, code, stdin, runId, true);
-      }
-      this.finish('error', err.message || 'Interactive execution failed.');
     }
   }
 
@@ -293,6 +224,38 @@ export class CodeRunner {
     }
   }
 
+  async runInteractive(lang, name, code, projectId, runId) {
+    const controller = new AbortController();
+    this.activeController = controller;
+    const session = startExecuteSession({lang, name, code, projectId}).then(result => result.sessionId);
+    this.activeRun.session = session;
+    try {
+      await streamExecuteSession(await session, {
+        signal: controller.signal,
+        onEvent: event => {
+          if (this.activeRun?.id !== runId) return;
+          if (event.type === 'stdout') {
+            this.capturedStdout += event.text;
+            this.onOutput?.(event.text, 'stdout');
+          } else if (event.type === 'compile_error') {
+            this.onDiagnostics?.({compileOutput: event.text});
+            this.onOutput?.(event.text, 'stderr', 'compilation');
+          } else if (event.type === 'stderr') {
+            this.onOutput?.(event.text, 'stderr');
+          } else if (event.type === 'exit') {
+            this.finish(event.exitCode === 0 ? 'done' : 'error',
+              event.timedOut ? 'Execution timed out.' : event.exitCode ? `Process exited with code ${event.exitCode}.` : '');
+          }
+        }
+      });
+      if (this.activeRun?.id === runId) throw new Error('Execution stream ended before the program reported its exit.');
+    } catch (error) {
+      if (this.activeRun?.id !== runId) return;
+      session.then(stopExecuteSession).catch(() => {});
+      this.finish('error', error.message);
+    }
+  }
+
   async runRemote(lang, name, code, stdin, projectId, runId) {
     const controller = new AbortController();
     this.activeController = controller;
@@ -300,10 +263,7 @@ export class CodeRunner {
     try {
       const response = await fetch(apiUrl('/api/execute'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${auth?.currentUser ? await auth.currentUser.getIdToken() : 'local-dev-token'}`
-        },
+        headers: await getAuthHeaders(true),
         body: JSON.stringify({
           lang,
           name,

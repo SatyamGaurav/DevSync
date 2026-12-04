@@ -4,7 +4,6 @@ const authorizeProject = require('../models/projectAccess');
 const {localInvitations, localNodes, localProjects} = require('../models/localStore');
 const {broadcastProjectCollab} = require('../services/collaboration');
 const gitService = require('../services/gitService');
-const {createTerminalSession} = require('../services/terminalSession');
 
 async function authorizeAndResolve(req, {requireWrite = false} = {}) {
   if (production) {
@@ -26,8 +25,8 @@ async function authorizeAndResolve(req, {requireWrite = false} = {}) {
     return {role: 'author'};
   }
   const access = await authorizeProject(req);
-  if (requireWrite && access.role === 'viewer') {
-    throw Object.assign(new Error('Viewers cannot modify repository state.'), {status: 403});
+  if ((requireWrite || Array.isArray(req.body?.nodes)) && access.project.ownerId !== req.user.uid) {
+    throw Object.assign(new Error('Only the project owner can update the shared Git workspace.'), {status: 403});
   }
   return access;
 }
@@ -206,19 +205,7 @@ async function diff(req, res) {
 }
 
 async function startTerminalSession(req, res) {
-  await authorizeAndResolve(req, {requireWrite: true});
-  const nodes = resolveNodes(req);
-  const session = createTerminalSession({
-    uid: req.user.uid,
-    projectId: req.params.projectId,
-    command: req.body?.command || '',
-    nodes,
-    cwdRel: req.body?.cwd || '',
-    gitUser: resolveGitUser(req),
-    githubToken: resolveGithubToken(req),
-    useLocalStore: !db
-  });
-  res.json({sessionId: session.id});
+  return res.status(503).json({error: 'Shell execution requires an isolated terminal.'});
 }
 
 module.exports = {

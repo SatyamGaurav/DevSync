@@ -74,7 +74,7 @@ Use the host-assigned PORT. Prefer managed credentials if available. Copy the ac
 Import the same Git repository. Root `netlify.toml` specifies base `frontend`, build `npm run build`, publish `dist` relative to base, Node 24.12.0 and SPA rewrite. Set the six public `VITE_FIREBASE_*` environment variables plus `VITE_API_BASE_URL=https://YOUR_BACKEND_HOST` in Netlify. Deploy. Authorize the actual Netlify hostname in Firebase Authentication and set the backend's `ALLOWED_ORIGINS` to the site's HTTPS origin. Redeploy after env changes.
 
 ## 5. Verification and limitations
-- From `backend/`: `npm run check` and `npm test` (native language tests require installed runtimes and compilers; run trusted code only). Some collaboration tests model payloads rather than exercise live Firebase.
+- From `backend/`: `npm run check` and `npm test` (execution tests require a running Docker engine with the images listed in backend/src/services/runner.js already pulled). Some collaboration tests model payloads rather than exercise live Firebase.
 - From `frontend/`: `npm run build`; optional `python tests/test_browser_autocomplete.py` requires Playwright and Chromium at the configured path.
 - Manually verify Google/email signup, member ID, project creation, rename, save/reload, delete/modal close, invitations with two accounts, role enforcement, revocation, presence and file revisions.
 - The hosted IDE runs JavaScript and Python in a fresh worker inside a sandboxed iframe. Python loads a pinned Pyodide WebAssembly distribution. HTML preview uses a separate iframe.
@@ -110,14 +110,17 @@ firebase --config firebase.emulators.json emulators:exec --only firestore,auth -
 
 The suite uses disposable accounts and projects. Before a release, verify the existing Netlify and Render deploys independently, since they can serve different commits. Verify a frontend preview against an isolated Firebase project and compatible API. Release the backend and compatible rules before publishing the frontend. To roll back, restore the verified deploys and compatible rules while preserving existing draft and revision data.
 
+For isolated local execution, set `VITE_LOCAL_CONTAINER_RUNNER=true` and select the Docker runtime for JavaScript or Python. Leave the input field empty to type into the terminal after starting the program. Use EOF for programs that read until the input stream closes. Pre-filled input runs as a batch. Docker runs with network access disabled, a read-only root filesystem and resource limits. Set `ROTSAC_DOCKER_BIN` and `DOCKER_HOST` in the backend environment when using a dedicated VM. The hosted compiler and browser runtimes remain available.
+
+Go recompiles its standard library in each fresh container unless you build the optional local cache image. Build it with `docker build -t rotsac-go-runner:1.23 -f backend/docker/go-runner.Dockerfile backend/docker`, then set `ROTSAC_GO_IMAGE=rotsac-go-runner:1.23` in the backend environment. Each run copies the trusted cache into its own temporary filesystem.
+
 ## Architecture document
 See `docs/RotSac_MVC_Architecture.pdf` for topology, module inventory, REST API, Firestore schema, workflows, deployment and verification.
 
 ### Email verification rollout
 
 Email/password sign-in requires an `emailAccess/{uid}` record matching the signed-in email.
-The API creates it after consuming a five-minute OTP in a Firestore transaction. Verified
-Google sign-in uses the verified Google identity in the Firebase token. The OTP verifier,
+The API creates it after consuming a five-minute OTP in a Firestore transaction. Google sign-in requires a verified Google token and an existing RotSac user document. Explicit Google signup creates that document through the Admin API. The OTP verifier,
 rate buckets and access records are server-owned. No production setting is changed by the
 migration script unless explicitly run with `--apply`.
 

@@ -66,5 +66,5 @@ test('sandbox requests reject arbitrary languages, oversize code and unsafe shel
  const sh=buildScript(validateRun({lang:'python',code:attack,stdin:'Bob\n'}));
  assert.ok(sh.includes(Buffer.from(attack).toString('base64')));
  assert.ok(!sh.includes('touch /tmp/host-pwn'));
- assert.ok(sh.includes('python3 /tmp/main.py'));
+ assert.ok(sh.includes('python3 -u /tmp/main.py'));
 });
