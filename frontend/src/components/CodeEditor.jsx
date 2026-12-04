@@ -49,6 +49,7 @@ export function CodeEditor({
   onMetaChange,
   onCursorActivity,
   remoteUsers = [],
+  showCursorLabels = false,
   followCursor = false
 }) {
   const textareaRef = useRef(null);
@@ -212,11 +213,12 @@ export function CodeEditor({
       const colorBg = rUser.color?.bg || 'rgba(59, 130, 246, 0.2)';
       const name = rUser.userName || rUser.memberId || 'Collaborator';
 
+      cursorEl.title = name;
       cursorEl.innerHTML = `
         <span class="remote-caret-bar" style="background-color: ${colorHex};"></span>
-        <span class="remote-caret-flag" style="background-color: ${colorHex};" title="${escapeHtml(name)} (${pos.line + 1}:${pos.ch + 1})">
+        ${showCursorLabels ? `<span class="remote-caret-flag" style="background-color: ${colorHex};" title="${escapeHtml(name)} (${pos.line + 1}:${pos.ch + 1})">
           ${rUser.isTyping ? '<span class="remote-caret-typing">✎</span> ' : ''}${escapeHtml(name)}
-        </span>
+        </span>` : ''}
       `;
 
       let bookmark = null;
@@ -258,7 +260,7 @@ export function CodeEditor({
         markersRef.current.delete(uid);
       }
     }
-  }, [remoteUsers, fileId, filename, followCursor]);
+  }, [remoteUsers, fileId, filename, followCursor, showCursorLabels]);
 
   return (
     <div

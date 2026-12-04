@@ -176,7 +176,7 @@ async def main():
 
         for follower in (owner, viewer):
             await follower.get_by_role('button', name=re.compile(r'\d+ online')).click()
-            await follower.locator('.review-actions').filter(has_text='editor_123456').get_by_role('button', name='Follow cursor').click()
+            await follower.locator('.review-actions').filter(has_text='editor_123456').get_by_role('button', name='View workspace').click()
             await expect(follower.get_by_role('heading', name='editor’s workspace')).to_be_visible()
             await follower.wait_for_function(
                 '(code) => document.querySelector("[role=dialog] .CodeMirror")?.CodeMirror.getValue() === code',
@@ -185,6 +185,7 @@ async def main():
             await editor.evaluate("document.querySelector('.CodeMirror').CodeMirror.setSelection({line:0,ch:1},{line:0,ch:7})")
             await expect(follower.get_by_role('dialog').locator('.remote-caret-flag')).to_be_visible()
             await expect(follower.get_by_role('dialog').locator('.remote-selection')).to_be_visible()
+            await expect(follower.locator('.CodeMirror').first.locator('.remote-caret-container, .remote-selection')).to_have_count(0)
             await editor.get_by_role('button', name=re.compile(r'\bsecond\.js$')).click()
             await expect(follower.get_by_label('File', exact=True)).to_have_value('second')
             await editor.get_by_role('button', name=re.compile(r'\bmain\.js$')).click()
